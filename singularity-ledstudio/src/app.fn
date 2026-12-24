@@ -1,0 +1,170 @@
+package main
+
+import sinty
+import sit
+import sit.gio as gio
+import std.text
+import texts
+
+/// The application: one window that draws and plays scenes for LED matrices.
+struct studioApp implements sinty.AppState<studioApp> {
+    host sinty.AppHost
+
+    fn Startup(&self, host sinty.AppHost) void {
+        sinty.LoadCss(studioStyle())
+        setupMenu(host)
+        installIntents(host)
+    }
+
+    fn BuildPlan(&self, $request sinty.StartupRequest) sinty.StartupPlan<studioApp> {
+        if sinty.IsServiceRequest(request) return sinty.ServicePlan<studioApp>("ledstudio-1")
+        const wanted = request.Clone()
+        sinty.SingleTaskPlan<studioApp>("ledstudio-1", "window", .Shell, fn(
+                &state studioApp,
+                context sinty.StartupContext
+            ) Result<void, sinty.StartupError> capture($wanted) {
+                serveRequest(state.host, wanted)
+                match currentWindow() {
+                    Some(window): { context.SetWindow(.Some(window.Shell.Window)) }
+                    None: {}
+                }
+                .Ok
+            })
+    }
+
+    fn HandleRequest(&self, $request sinty.StartupRequest) void { serveRequest(self.host, request) }
+
+    fn SaveModel(&self) sinty.Variant {
+        var model = sinty.NewVariantBuilder("a{sv}")
+        model.End()
+    }
+
+    fn RestoreModel(&self, model sinty.Variant) Result<void, sinty.MigrationError> {
+        discard model
+        .Ok
+    }
+
+    fn WindowKind(&self, window sit.Window) String { if isStudioWindow(window) { "studio" } else { "" } }
+
+    fn SaveWindow(&self, window sit.Window) sinty.Variant {
+        discard window
+        const shown = currentWindow() else { return self.SaveModel() }
+        shown.SaveMigration()
+    }
+
+    fn MigrationFiles(&self) texts.List {
+        var files = texts.NewList()
+        const shown = currentWindow() else { return files }
+        const path = shown.portablePath()
+        if path != "" { files.Append($path) }
+        files
+    }
+
+    fn PrepareMove(&self) Result<void, sinty.MigrationError> {
+        const shown = currentWindow() else { return .Ok }
+        const problem = shown.MoveProblem() else { return .Ok }
+        .Err(sinty.MigrationError { Failure = .Unsupported Message = problem })
+    }
+
+    fn RebuildWindow(&self, kind String, data sinty.Variant) Option<sit.Window> {
+        if kind != "studio" return .None
+        match currentWindow() {
+            Some(shown): { shown.Shell.Destroy() }
+            None: {}
+        }
+        const window = ensureWindow(self.host)
+        window.RestoreMigration(data)
+        .Some(window.Shell.Window)
+    }
+}
+
+fn newStudioApp(host sinty.AppHost) studioApp { studioApp { host = host } }
+
+@threadlocal
+var mainWindow Option<StudioWindow> = .None
+
+/// Returns the window when it is open.
+fn currentWindow() Option<StudioWindow> {
+    mainWindow.With(fn(window Option<StudioWindow>) Option<StudioWindow> { window })
+}
+
+fn windowHasKey(window Option<StudioWindow>, key String) bool {
+    match window {
+        Some(shown): text.Equal(shown.key(), key)
+        None: false
+    }
+}
+
+/// Returns the window, opening it when there is none.
+fn ensureWindow(host sinty.AppHost) StudioWindow {
+    match currentWindow() {
+        Some(window): { return window }
+        None: {}
+    }
+    const made = newStudioWindow(host)
+    mainWindow.Edit(fn(&window Option<StudioWindow>) void capture(made) { window = .Some(made) })
+    const key = sinty.WidgetKey(made.Shell.Window)
+    discard made.Shell.Window.OnDestroy(fn() void capture($key) {
+        const current = mainWindow.With(fn(window Option<StudioWindow>) bool capture(key) { windowHasKey(window, key) })
+        if current { mainWindow.Edit(fn(&window Option<StudioWindow>) void { window = .None }) }
+    })
+    made
+}
+
+fn isStudioWindow(window sit.Window) bool {
+    const shown = currentWindow() else { return false }
+    shown.key() == sinty.WidgetKey(window)
+}
+
+/// Shows the window, and the last of the scenes a request opens.
+fn serveRequest(host sinty.AppHost, request sinty.StartupRequest) void {
+    const window = ensureWindow(host)
+    window.Shell.Present()
+    if !sinty.IsOpenRequest(request) return
+    const uris = request.Files()
+    var index = 0
+    while index < uris.Len() {
+        const uri = uris.At(index)
+        index += 1
+        const path = gio.FileUriPath(uri) else { continue }
+        window.ImportFile(path)
+    }
+}
+
+fn setupMenu(host sinty.AppHost) void {
+    const menu = sit.NewMenu()
+
+    const file = sit.NewMenu()
+    file.AppendSection(.None, sinty.MenuOf([
+                sinty.NewMenuLine(tr("New Scene"), "win.new"),
+                sinty.NewMenuLine(tr("Import Scene…"), "win.import")
+            ]))
+    file.AppendSection(.None, sinty.MenuOf([
+                sinty.NewMenuLine(tr("Save"), "win.save"),
+                sinty.NewMenuLine(tr("Export…"), "win.export")
+            ]))
+    file.AppendSection(.None, sinty.MenuOf([
+                sinty.NewMenuLine(tr("Close Window"), "win.close"),
+                sinty.NewMenuLine(tr("Quit"), "app.quit")
+            ]))
+    menu.AppendSubmenu(.Some(tr("File")), file)
+
+    menu.AppendSubmenu(.Some(tr("Edit")), sinty.MenuOf([
+                sinty.NewMenuLine(tr("Clear Frame"), "win.clear-frame"),
+                sinty.NewMenuLine(tr("Use on Matrix"), "win.use")
+            ]))
+
+    menu.AppendSubmenu(.Some(tr("View")), sinty.MenuOf([
+                sinty.NewMenuLine(tr("Play or Pause"), "win.play-pause"),
+                sinty.NewMenuLine(tr("Zoom In"), "win.zoom-in"),
+                sinty.NewMenuLine(tr("Zoom Out"), "win.zoom-out"),
+                sinty.NewMenuLine(tr("Fit"), "win.zoom-fit"),
+                sinty.NewMenuLine(tr("Toggle Inspector"), "win.toggle-inspector"),
+                sinty.NewMenuLine(tr("Toggle Sidebar"), "win.toggle-sidebar")
+            ]))
+
+    const application = host.Application
+    application.SetMenubar(menu)
+    application.SetAccels("app.quit", ["<Control>q"])
+    application.SetAccels("win.close", ["<Control>w"])
+}

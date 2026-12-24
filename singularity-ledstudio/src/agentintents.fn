@@ -1,0 +1,219 @@
+package main
+
+import sinty
+import sinty.json as jsonwriter
+import sinty.led
+import sit.gio as gio
+import std.json
+import std.text
+import texts
+
+/// Turns the name of a scene into a file name of letters, digits and dashes.
+fn stemOf(name String) String {
+    const lowered = gio.Utf8Strdown(name)
+    var stem = ""
+    var index u64 = 0
+    while index < text.ByteLen(lowered) {
+        const code = texts.ByteAt(lowered, index)
+        const plain = (code >= 48 && code <= 57) || (code >= 97 && code <= 122) || (code >= 65 && code <= 90)
+        if plain { stem += texts.Slice(lowered, index, index + 1) }
+        if !plain && stem != "" && !text.EndsWith(stem, "-") { stem += "-" }
+        index += 1
+    }
+    while text.EndsWith(stem, "-") { stem = texts.Slice(stem, 0, text.ByteLen(stem) - 1) }
+    if stem == "" { "scene" } else { stem }
+}
+
+/// Keeps the first 24 characters of a text.
+fn shortName(value String) String {
+    const end = u64.From(gio.Utf8OffsetToPointer(value, 24)) else { return text.Copy(value) }
+    if end >= text.ByteLen(value) return text.Copy(value)
+    texts.Slice(value, 0, end)
+}
+
+fn addState(&writer jsonwriter.Writer, settings gio.Settings, before Option<String>) void {
+    writer.BeginObject()
+    writer.SetMemberName("enabled")
+    writer.AddBooleanValue(settings.GetBoolean("led-matrix-enabled"))
+    writer.SetMemberName("scene")
+    writer.AddStringValue(settings.GetString("led-matrix-scene"))
+    writer.SetMemberName("brightness")
+    writer.AddIntValue(i64.From(settings.GetInt("led-matrix-brightness")))
+    match before {
+        Some(scene): {
+            writer.SetMemberName("previous_scene")
+            writer.AddStringValue(scene)
+        }
+        None: {}
+    }
+    writer.EndObject()
+}
+
+fn replyState(call sinty.AgentCall, settings gio.Settings, before Option<String>) void {
+    var writer = jsonwriter.NewWriter(false)
+    addState(&writer, settings, before)
+    sinty.ReplyIntent(call, writer.Text())
+}
+
+fn failWithoutMatrix(call sinty.AgentCall) void {
+    sinty.FailIntent(call, .NotSupported, "this system has no LED matrix settings")
+}
+
+/// Shows a scene on the matrix and answers with the new state.
+fn showOnMatrix(call sinty.AgentCall, settings gio.Settings, scene String) void {
+    const before = settings.GetString("led-matrix-scene")
+    discard settings.SetString("led-matrix-scene", scene)
+    discard settings.SetBoolean("led-matrix-enabled", true)
+    gio.SettingsSync()
+    replyState(call, settings, .Some(before))
+}
+
+fn listScenes(call sinty.AgentCall) void {
+    var writer = jsonwriter.NewWriter(false)
+    writer.BeginObject()
+    writer.SetMemberName("matrix")
+    match matrixSettings() {
+        Some(settings): addState(&writer, settings, .None)
+        None: writer.AddNullValue()
+    }
+    writer.SetMemberName("builtin")
+    writer.BeginArray()
+    const builtin = led.LedSceneBuiltinIds()
+    var index = 0
+    while index < builtin.Len() {
+        writer.AddStringValue(builtin.At(index))
+        index += 1
+    }
+    writer.EndArray()
+    writer.SetMemberName("saved")
+    writer.BeginArray()
+    const saved = savedScenes()
+    var at = 0
+    while at < saved.Len() {
+        writer.AddStringValue("custom:" + saved.At(at))
+        at += 1
+    }
+    writer.EndArray()
+    writer.EndObject()
+    sinty.ReplyIntent(call, writer.Text())
+}
+
+/// Returns the brightness a call asks for, from 0 to 7, or -1 when it names none.
+fn askedBrightness(&arguments json.Object) i32 {
+    const level = i32.From(sinty.AgentNumber(&arguments, "brightness", -1, 0, 7)) else { return -1 }
+    level
+}
+
+fn showText(call sinty.AgentCall) void {
+    const settings = matrixSettings() else {
+        failWithoutMatrix(call)
+        return
+    }
+    var arguments = sinty.AgentArguments(call)
+    const content = gio.StrStrip(sinty.AgentText(&arguments, "text"))
+    if content == "" {
+        sinty.FailIntent(call, .InvalidArgument, "give the text to show")
+        return
+    }
+    const given = gio.StrStrip(sinty.AgentText(&arguments, "name"))
+    const name = if given != "" { given } else { shortName(content) }
+    var scene = led.NewLedScene(name, 13, 8)
+    var layer = led.NewLedTextLayer(content)
+    layer.Y = larger((scene.Height - led.LedFontHeight()) / 2, 0)
+    const scroll = gio.StrStrip(sinty.AgentText(&arguments, "scroll"))
+    layer.Scroll = led.LedScrollFrom(if scroll != "" { scroll } else { "auto" })
+    const level = askedBrightness(&arguments)
+    if level >= 0 { layer.Level = level }
+    scene.Layers.Push($layer)
+    const stem = stemOf(name)
+    match scene.Save(savedScenePath(stem)) {
+        Ok: {}
+        Err(problem): {
+            sinty.FailIntent(call, .Failed, problem)
+            return
+        }
+    }
+    showOnMatrix(call, settings, "custom:" + stem)
+}
+
+/// Finds the scene a name stands for: a built-in one, or a saved one with or without its prefix.
+fn resolveScene(scene String) Option<String> {
+    if led.LedSceneBuiltinIds().Contains(scene) return .Some(text.Copy(scene))
+    var stem = text.Copy(scene)
+    if text.StartsWith(scene, "custom:") { stem = texts.Slice(scene, 7, text.ByteLen(scene)) }
+    if savedScenes().Contains(stem) return .Some("custom:" + stem)
+    .None
+}
+
+fn useScene(call sinty.AgentCall) void {
+    const settings = matrixSettings() else {
+        failWithoutMatrix(call)
+        return
+    }
+    var arguments = sinty.AgentArguments(call)
+    const wanted = gio.StrStrip(sinty.AgentText(&arguments, "scene"))
+    if wanted == "" {
+        sinty.FailIntent(call, .InvalidArgument, "give a scene from led_scenes")
+        return
+    }
+    const scene = resolveScene(wanted) else {
+        sinty.FailIntent(call, .NotFound, "no scene " + wanted + "; see led_scenes")
+        return
+    }
+    showOnMatrix(call, settings, scene)
+}
+
+fn setMatrix(call sinty.AgentCall) void {
+    const settings = matrixSettings() else {
+        failWithoutMatrix(call)
+        return
+    }
+    var arguments = sinty.AgentArguments(call)
+    const enabled = sinty.AgentRaw(&arguments, "enabled")
+    const level = askedBrightness(&arguments)
+    if enabled == "" && level < 0 {
+        sinty.FailIntent(call, .InvalidArgument, "give enabled or brightness")
+        return
+    }
+    if enabled != "" { discard settings.SetBoolean("led-matrix-enabled", enabled == "true") }
+    if level >= 0 { discard settings.SetInt("led-matrix-brightness", level) }
+    gio.SettingsSync()
+    replyState(call, settings, .None)
+}
+
+/// Offers the matrix and the scenes to the system agent.
+fn installIntents(host sinty.AppHost) void {
+    host.AddIntent(
+        "led_scenes",
+        "The LED matrix state and every scene it can show: the built-in ones and those saved in LED Studio.",
+        "{\"type\":\"object\",\"properties\":{}}",
+        .Read,
+        listScenes
+    )
+    host.AddIntent(
+        "led_show_text",
+        "Write text on the LED matrix. It is saved as a scene and shown at once. The text may hold live values: " +
+        "{time}, {date}, {weekday}, {battery}, {cpu}, {memory}, {media}, {volume}, {notifications}. " +
+        "scroll is auto (only when too long), always or none.",
+        "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"}," +
+        "\"scroll\":{\"type\":\"string\",\"enum\":[\"auto\",\"always\",\"none\"]}," +
+        "\"brightness\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":7}},\"required\":[\"text\"]}",
+        .Undoable,
+        showText
+    )
+    host.AddIntent(
+        "led_use",
+        "Show a scene on the LED matrix: a built-in id or custom:NAME from led_scenes.",
+        "{\"type\":\"object\",\"properties\":{\"scene\":{\"type\":\"string\"}},\"required\":[\"scene\"]}",
+        .Undoable,
+        useScene
+    )
+    host.AddIntent(
+        "led_matrix",
+        "Turn the LED matrix on or off and set its brightness from 0 to 7.",
+        "{\"type\":\"object\",\"properties\":{\"enabled\":{\"type\":\"boolean\"}," +
+        "\"brightness\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":7}}}",
+        .Undoable,
+        setMatrix
+    )
+}

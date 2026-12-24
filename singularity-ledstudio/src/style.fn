@@ -1,0 +1,54 @@
+package main
+
+/// The style of the application.
+fn studioStyle() String {
+    ".sx-inspector {\n" +
+        "    border-left: 1px solid alpha(@window_fg_color, 0.08);\n" +
+        "}\n" +
+        "\n" +
+        ".sx-inspector-header {\n" +
+        "    margin: 0 14px 10px 14px;\n" +
+        "}\n" +
+        "\n" +
+        ".ledstudio-stage {\n" +
+        "    background-color: #0d1015;\n" +
+        "}\n" +
+        "\n" +
+        ".ledstudio-frame {\n" +
+        "    padding: 4px;\n" +
+        "    border-radius: 8px;\n" +
+        "}\n" +
+        "\n" +
+        ".ledstudio-frame.ledstudio-selected,\n" +
+        ".ledstudio-layer-list row.ledstudio-selected {\n" +
+        "    background-color: alpha(@accent_bg_color, 0.22);\n" +
+        "}\n" +
+        "\n" +
+        ".ledstudio-layer-list {\n" +
+        "    background: transparent;\n" +
+        "}\n" +
+        "\n" +
+        ".ledstudio-layer-list row {\n" +
+        "    padding: 0;\n" +
+        "    margin: 0 0 1px 0;\n" +
+        "    border-radius: 8px;\n" +
+        "    min-height: 0;\n" +
+        "}\n" +
+        "\n" +
+        ".ledstudio-layer-list row:hover {\n" +
+        "    background-color: alpha(@window_fg_color, 0.05);\n" +
+        "}\n" +
+        "\n" +
+        ".ledstudio-layer-toggle {\n" +
+        "    min-width: 24px;\n" +
+        "    min-height: 24px;\n" +
+        "    padding: 0;\n" +
+        "    border-radius: 6px;\n" +
+        "}\n" +
+        "\n" +
+        ".ledstudio-layer-toggle:checked,\n" +
+        ".ledstudio-layer-toggle:checked:hover {\n" +
+        "    background: none;\n" +
+        "    box-shadow: none;\n" +
+        "}\n"
+}

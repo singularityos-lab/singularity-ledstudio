@@ -1,0 +1,1026 @@
+package main
+
+import sinty
+import sinty.collections as col
+import sinty.led
+import sit
+import sit.gio as gio
+import std.parse
+import std.text
+import texts
+
+/// The studio window: the scenes at the side, the matrix with its frames, and the inspector.
+struct StudioWindow {
+    Shell sinty.AppWindow
+    sidebar sinty.AppSidebar
+    ribbon studioRibbon
+    matrix sinty.LedMatrixView
+    stage sit.ScrolledWindow
+    playButton sit.Button
+    position sit.Label
+    zoomLabel sit.Label
+    framesPanel sit.Box
+    framesList sit.Box
+    inspector sinty.InspectorPanel
+    inspectorToggle sit.ToggleButton
+    properties sit.Box
+    layersPage sit.Box
+    layersList sit.ListBox
+    layerUp sit.Button
+    layerDown sit.Button
+    layerDelete sit.Button
+    layerDuplicate sit.Button
+    dataPage sit.Box
+    liveClock sinty.SwitchRow
+
+    fn key(self) String { sinty.WidgetKey(self.Shell.Window) }
+
+    fn handle(self) StudioWindow {
+        StudioWindow {
+            Shell = self.Shell
+            sidebar = self.sidebar
+            ribbon = self.ribbon
+            matrix = self.matrix
+            stage = self.stage
+            playButton = self.playButton
+            position = self.position
+            zoomLabel = self.zoomLabel
+            framesPanel = self.framesPanel
+            framesList = self.framesList
+            inspector = self.inspector
+            inspectorToggle = self.inspectorToggle
+            properties = self.properties
+            layersPage = self.layersPage
+            layersList = self.layersList
+            layerUp = self.layerUp
+            layerDown = self.layerDown
+            layerDelete = self.layerDelete
+            layerDuplicate = self.layerDuplicate
+            dataPage = self.dataPage
+            liveClock = self.liveClock
+        }
+    }
+
+    fn change(self, apply fn(&studioState) void) void {
+        const key = self.key()
+        studios.Edit(fn(&all col.Map<studioState>) void capture(key, apply) { discard all.Edit(key, apply) })
+    }
+
+    fn isOn(self, read fn(&studioState) bool) bool {
+        const answer = studioRead<bool>(self.key(), read) else { return false }
+        answer
+    }
+
+    fn number(self, read fn(&studioState) i32) i32 {
+        const answer = studioRead<i32>(self.key(), read) else { return 0 }
+        answer
+    }
+
+    fn words(self, read fn(&studioState) String) String {
+        const answer = studioRead<String>(self.key(), read) else { return "" }
+        answer
+    }
+
+    fn isPlaying(self) bool { self.isOn(fn(&state studioState) bool { state.playing }) }
+
+    fn isPreviewing(self) bool { self.isOn(fn(&state studioState) bool { state.previewing }) }
+
+    fn isSyncing(self) bool { self.isOn(fn(&state studioState) bool { state.syncing }) }
+
+    fn selected(self) i32 { self.number(fn(&state studioState) i32 { state.selected }) }
+
+    fn frame(self) i32 { self.number(fn(&state studioState) i32 { state.frame }) }
+
+    fn frameCount(self) i32 { self.number(fn(&state studioState) i32 { state.frameCount() }) }
+
+    fn layerCount(self) i32 { self.number(fn(&state studioState) i32 { state.scene.Layers.Len() }) }
+
+    fn sceneWidth(self) i32 { self.number(fn(&state studioState) i32 { state.scene.Width }) }
+
+    fn sceneHeight(self) i32 { self.number(fn(&state studioState) i32 { state.scene.Height }) }
+
+    fn sceneName(self) String { self.words(fn(&state studioState) String { text.Copy(state.scene.Name) }) }
+
+    fn sceneId(self) String { self.words(fn(&state studioState) String { text.Copy(state.id) }) }
+
+    fn savePath(self) String { self.words(fn(&state studioState) String { text.Copy(state.path) }) }
+
+    fn scene(self) led.LedScene {
+        const found = studioRead<led.LedScene>(self.key(), fn(&state studioState) led.LedScene {
+            state.scene.Copy()
+        }) else { return led.NewLedScene("", 13, 8) }
+        found
+    }
+
+    fn context(self) Option<led.LedContext> {
+        studioRead<led.LedContext>(self.key(), fn(&state studioState) led.LedContext { state.context })
+    }
+
+    fn currentLayer(self) Option<led.LedLayer> {
+        const found = studioRead<Option<led.LedLayer>>(self.key(), fn(&state studioState) Option<led.LedLayer> {
+            state.layer()
+        }) else { return .None }
+        found
+    }
+
+    fn changeLayer(self, change fn(&led.LedLayer) void) void {
+        self.change(fn(&state studioState) void capture(change) { state.changeLayer(change) })
+    }
+
+    fn toast(self, message String) void { self.Shell.AddToast(sinty.NewToast(message)) }
+
+    /// Tells whether a "win." action with a state is on.
+    fn isToggled(self, name String) bool {
+        const command = self.Shell.Command(name) else { return false }
+        const state = command.GetState() else { return false }
+        state.Bool()
+    }
+
+    fn setValue(self, key String, value String) void {
+        const context = self.context() else { return }
+        context.SetValue(key, value)
+    }
+
+    fn seedValues(self) void {
+        self.updateClock()
+        self.setValue("battery", "76")
+        self.setValue("charging", "1")
+        self.setValue("cpu", "34")
+        self.setValue("memory", "58")
+        self.setValue("media", "Daft Punk - Veridis Quo")
+        self.setValue("media_progress", "42")
+        self.setValue("playing", "1")
+        self.setValue("volume", "60")
+        self.setValue("notifications", "Anna: dinner at eight?")
+        self.setValue("notification_count", "2")
+    }
+
+    fn updateClock(self) void {
+        const now = gio.NewDateTimeNowLocal() else { return }
+        const time = now.Format("%H:%M") else { "" }
+        const date = now.Format("%d/%m") else { "" }
+        const weekday = now.Format("%a") else { "" }
+        self.setValue("time", time)
+        self.setValue("date", date)
+        self.setValue("weekday", weekday)
+    }
+
+    fn tick(self) void {
+        if self.liveClock.Active() { self.updateClock() }
+        if self.isPlaying() { self.render() }
+    }
+
+    fn setZoom(self, wanted i32) void {
+        const steps = zoomSteps()
+        const index = clamped(wanted, 0, 7)
+        self.change(fn(&state studioState) void capture(index) { state.zoom = index })
+        const place = usize.From(index) else { return }
+        self.matrix.SetCellSize(steps[place])
+        if index == 0 {
+            self.stage.SetPolicy(.Never, .Never)
+        } else {
+            self.stage.SetPolicy(.Automatic, .Automatic)
+        }
+        self.updateZoomLabel()
+    }
+
+    fn zoom(self) i32 { self.number(fn(&state studioState) i32 { state.zoom }) }
+
+    fn updateZoomLabel(self) void {
+        const steps = zoomSteps()
+        const place = usize.From(self.zoom()) else { return }
+        self.zoomLabel.SetLabel(if place == 0 { tr("Fit") } else { fillNumber(tr("%d px"), steps[place]) })
+    }
+
+    fn setPlaying(self, play bool) void {
+        const now = gio.GetMonotonicTime()
+        self.change(fn(&state studioState) void capture(play, now) {
+            state.playing = play
+            if play { state.started = now }
+        })
+        self.playButton.SetIconName(if play { "media-playback-pause-symbolic" } else { "media-playback-start-symbolic" })
+        self.matrix.SetEditable(!play && self.frameCount() > 0)
+        self.render()
+    }
+
+    fn stepFrame(self, delta i32) void {
+        self.setPlaying(false)
+        const count = self.frameCount()
+        if count == 0 return
+        self.change(fn(&state studioState) void capture(delta, count) {
+            state.frame = ((state.frame + delta) % count + count) % count
+        })
+        self.refreshFrames()
+        self.render()
+    }
+
+    /// Paints the matrix now, and the real one while it previews a scene of its size.
+    fn render(self) void {
+        const now = gio.GetMonotonicTime()
+        const pixels = studioRead<col.Vec<i32>>(self.key(), fn(&state studioState) col.Vec<i32> capture(now) {
+            state.picture(now)
+        }) else { return }
+        self.matrix.SetPixels(packed(pixels))
+        const count = self.frameCount()
+        if !self.isPlaying() && count > 0 {
+            const total = u64.From(count) else { return }
+            self.position.SetLabel(fill(tr("Frame %d of %u"), [
+                        gio.PrintfD(i64.From(self.frame() + 1)),
+                        gio.PrintfU(total)
+                    ]))
+        } else {
+            const started = studioRead<i64>(self.key(), fn(&state studioState) i64 { state.started }) else { return }
+            const ms = (now - started) / 1000
+            self.position.SetLabel(fill("%02d:%02d.%d", [
+                        gio.PrintfD(ms / 60000),
+                        gio.PrintfD(ms / 1000 % 60),
+                        gio.PrintfD(ms / 100 % 10)
+                    ]))
+        }
+        if !self.isPreviewing() return
+        const device = self.device() else { return }
+        if device.Width != self.sceneWidth() || device.Height != self.sceneHeight() return
+        discard device.Frame(led.LedPixelBytes(pixels))
+    }
+
+    fn device(self) Option<led.LedDevice> {
+        const found = studioRead<Option<led.LedDevice>>(self.key(), fn(&state studioState) Option<led.LedDevice> {
+            state.device
+        }) else { return .None }
+        found
+    }
+
+    fn paint(self, x i32, y i32, erase bool) void {
+        const clears = erase || self.isToggled("eraser")
+        self.change(fn(&state studioState) void capture(x, y, clears) {
+            const layer = state.layer() else { return }
+            const column = x - layer.X
+            const row = y - layer.Y
+            if column < 0 || row < 0 || column >= layer.Width || row >= layer.Height return
+            const at = row * layer.Width + column
+            const level = if clears { 0 } else { state.level + 0 }
+            state.changeFrame(fn(&frame led.LedFrame) void capture(at, level) {
+                    if at < frame.Pixels.Len() { frame.Pixels.Put(at, level) }
+                })
+        })
+        self.render()
+    }
+
+    fn markDirty(self) void {
+        if self.isOn(fn(&state studioState) bool { state.dirty }) return
+        self.change(fn(&state studioState) void { state.dirty = true })
+        self.refreshTitle()
+    }
+
+    fn refreshAll(self) void {
+        self.refreshTitle()
+        self.refreshLayers()
+        self.refreshProperties()
+        self.refreshFrames()
+        self.setPlaying(self.isPlaying())
+    }
+
+    fn refreshTitle(self) void {
+        const dirty = self.isOn(fn(&state studioState) bool { state.dirty })
+        self.Shell.SetTitle(if dirty { "• " + self.sceneName() } else { self.sceneName() })
+        self.ribbon.Size.SetText(presetLabel(self.sceneWidth(), self.sceneHeight()))
+    }
+
+    fn resize(self, width i32, height i32) void {
+        if width == self.sceneWidth() && height == self.sceneHeight() return
+        self.change(fn(&state studioState) void capture(width, height) {
+            state.scene.Width = width
+            state.scene.Height = height
+        })
+        self.matrix.SetSize(width, height)
+        self.markDirty()
+        self.refreshAll()
+    }
+
+    fn setColor(self, id String) void {
+        const color = sinty.ParseColor(id) else { return }
+        self.matrix.SetColor(color)
+        self.refreshFrames()
+    }
+
+    fn thumbnail(self, pixels String, width i32, height i32, room i32) sit.WidgetRef {
+        const small = sinty.NewLedMatrixView()
+        small.SetSize(width, height)
+        small.SetPadding(2)
+        small.SetColor(self.matrix.Color())
+        small.SetCellSize(larger(1, room / width))
+        const widget = small.Widget.Widget.AsWidget()
+        widget.SetHexpand(false)
+        widget.SetVexpand(false)
+        widget.SetCanTarget(false)
+        small.SetPixels(pixels)
+        widget
+    }
+
+    fn refreshFrames(self) void {
+        sit.ReleaseChildren(self.framesList)
+        sinty.ClearBox(self.framesList)
+        const count = self.frameCount()
+        self.framesPanel.SetVisible(count > 0)
+        if count == 0 return
+        const duration = self.number(fn(&state studioState) i32 { state.frameDuration() })
+        self.ribbon.Duration.SetText(fillNumber(tr("%d ms"), duration))
+        const layer = self.currentLayer() else { return }
+        const scene = self.scene()
+        const context = self.context() else { return }
+        const current = self.frame()
+        const window = self.handle()
+        var index = 0
+        while index < count {
+            const at = index
+            index += 1
+            const button = sit.NewButton()
+            button.AddCssClass("flat")
+            button.AddCssClass("ledstudio-frame")
+            if at == current { button.AddCssClass("ledstudio-selected") }
+            const box = sit.NewBox(.Vertical, 2)
+            const pixels = packed(led.LedRender(onlyLayer(scene, layer, at), context, 0))
+            box.Append(self.thumbnail(pixels, scene.Width, scene.Height, 64))
+            const label = sit.NewLabel(fillNumber(tr("%d ms"), col.At(layer.Frames, at).DurationMs))
+            label.AddCssClass("caption")
+            label.AddCssClass("dim-label")
+            label.AddCssClass("numeric")
+            box.Append(label)
+            button.SetChild(box)
+            button.SetTooltipText(fillNumber(tr("Frame %d"), at + 1))
+            discard button.OnClicked(fn() void capture(window, at) {
+                window.change(fn(&state studioState) void capture(at) { state.frame = at })
+                window.setPlaying(false)
+                window.refreshFrames()
+            })
+            self.framesList.Append(button)
+        }
+        const add = sit.NewButtonFromIconName("list-add-symbolic")
+        add.AddCssClass("flat")
+        add.AddCssClass("ledstudio-frame")
+        add.SetTooltipText(tr("Duplicate Frame"))
+        add.SetActionName("win.duplicate-frame")
+        self.framesList.Append(add)
+    }
+
+    fn setFrameDuration(self, duration i32) void {
+        if self.frameCount() == 0 return
+        self.change(fn(&state studioState) void capture(duration) {
+            state.changeFrame(fn(&frame led.LedFrame) void capture(duration) { frame.DurationMs = duration })
+        })
+        self.markDirty()
+        self.refreshFrames()
+    }
+
+    fn duplicateFrame(self) void {
+        if self.frameCount() == 0 return
+        const at = self.frame()
+        self.changeLayer(fn(&layer led.LedLayer) void capture(at) {
+            const copy = col.At(layer.Frames, at)
+            layer.Frames.Insert(at + 1, $copy)
+        })
+        self.change(fn(&state studioState) void { state.frame += 1 })
+        self.markDirty()
+        self.setPlaying(false)
+        self.refreshFrames()
+    }
+
+    fn removeFrame(self) void {
+        const count = self.frameCount()
+        if count < 2 return
+        const at = self.frame()
+        self.changeLayer(fn(&layer led.LedLayer) void capture(at) { discard layer.Frames.RemoveAt(at) })
+        const next = smaller(at, count - 2)
+        self.change(fn(&state studioState) void capture(next) { state.frame = next })
+        self.markDirty()
+        self.refreshFrames()
+        self.render()
+    }
+
+    fn clearFrame(self) void {
+        if self.frameCount() == 0 return
+        self.change(fn(&state studioState) void {
+            state.changeFrame(fn(&frame led.LedFrame) void {
+                    var at = 0
+                    while at < frame.Pixels.Len() {
+                        frame.Pixels.Put(at, 0)
+                        at += 1
+                    }
+                })
+        })
+        self.markDirty()
+        self.refreshFrames()
+        self.render()
+    }
+
+    fn selectLayer(self, index i32) void {
+        self.change(fn(&state studioState) void capture(index) {
+            state.selected = index
+            state.frame = 0
+        })
+        self.refreshLayers()
+        self.refreshProperties()
+        self.refreshFrames()
+        self.setPlaying(self.isPlaying())
+    }
+
+    fn addLayer(self, kind led.LedLayerKind) void {
+        const width = self.sceneWidth()
+        const height = self.sceneHeight()
+        var layer = led.NewLedLayer()
+        layer.Kind = kind
+        match kind {
+            Text: {
+                layer.Text = tr("Hello")
+                layer.Y = larger((height - led.LedFontHeight()) / 2, 0)
+            }
+            Bitmap: {
+                layer.Width = width
+                layer.Height = height
+                layer.Frames.Push(led.NewLedFrame(width, height))
+            }
+            Bar: {
+                layer.Source = "{battery}"
+                layer.Y = height - 1
+                layer.Height = 1
+            }
+        }
+        const draws = isDrawing(layer)
+        self.change(fn(&state studioState) void capture(layer) {
+            state.scene.Layers.Push(layer.Copy())
+            state.selected = state.scene.Layers.Len() - 1
+            state.frame = 0
+        })
+        self.markDirty()
+        self.refreshAll()
+        self.inspector.SetPage("properties")
+        if draws {
+            self.setPlaying(false)
+            self.ribbon.Ribbon.SetActiveContext("draw")
+        }
+    }
+
+    fn moveLayer(self, delta i32) void {
+        const from = self.selected()
+        const to = from + delta
+        const count = self.layerCount()
+        if from < 0 || from >= count || to < 0 || to >= count return
+        self.change(fn(&state studioState) void capture(from, to) {
+            const moved = state.scene.Layers.RemoveAt(from)
+            state.scene.Layers.Insert(to, $moved)
+            state.selected = to
+        })
+        self.markDirty()
+        self.refreshLayers()
+        self.render()
+    }
+
+    fn duplicateLayer(self) void {
+        const layer = self.currentLayer() else { return }
+        self.change(fn(&state studioState) void capture(layer) {
+            const next = state.selected + 1
+            state.scene.Layers.Insert(next, layer.Copy())
+            state.selected = next
+        })
+        self.markDirty()
+        self.refreshAll()
+    }
+
+    fn deleteLayer(self) void {
+        if !self.isOn(fn(&state studioState) bool { state.hasLayer() }) return
+        self.change(fn(&state studioState) void {
+            const at = state.selected
+            discard state.scene.Layers.RemoveAt(at)
+            state.selected = smaller(at, state.scene.Layers.Len() - 1)
+            state.frame = 0
+        })
+        self.markDirty()
+        self.refreshAll()
+    }
+
+    fn rebuildSidebar(self) void {
+        const box = self.sidebar.Content
+        sit.ReleaseChildren(box)
+        sinty.ClearBox(box)
+        self.change(fn(&state studioState) void {
+            state.rowNames = texts.NewList()
+            state.rows.Clear()
+        })
+        const window = self.handle()
+        box.Append(sinty.NewSidebarSectionLabel(tr("Templates")))
+        const builtin = led.LedSceneBuiltinIds()
+        var index = 0
+        while index < builtin.Len() {
+            const id = builtin.At(index)
+            index += 1
+            const wanted = text.Copy(id)
+            self.addSceneRow("builtin:" + id, builtinIcon(id), builtinTitle(id), fn() void capture(window, $wanted) {
+                window.openBuiltin(wanted)
+            })
+        }
+        box.Append(sinty.NewSidebarSectionLabel(tr("My Scenes")))
+        const saved = savedScenes().Sorted()
+        var at = 0
+        while at < saved.Len() {
+            const stem = saved.At(at)
+            at += 1
+            const path = savedScenePath(stem)
+            const scene = led.LedSceneLoad(path) else { continue }
+            const label = if scene.Name != "" { text.Copy(scene.Name) } else { text.Copy(stem) }
+            const wanted = text.Copy(path)
+            self.addSceneRow("file:" + path, "view-app-grid-symbolic", label, fn() void capture(window, $wanted) {
+                window.openPath(wanted)
+            })
+        }
+        const add = sinty.NewSidebarRow("list-add-symbolic", tr("New Scene"))
+        discard add.Button.OnClicked(fn() void capture(window) { window.newScene() })
+        box.Append(add.Button)
+        self.markActive()
+    }
+
+    fn addSceneRow(self, id String, icon String, label String, $open fn() void) void {
+        const row = sinty.NewSidebarRow(icon, label)
+        discard row.Button.OnClicked($open)
+        self.change(fn(&state studioState) void capture(id, row) {
+            state.rowNames.Append(text.Copy(id))
+            state.rows.Set(id, row)
+        })
+        self.sidebar.Content.Append(row.Button)
+    }
+
+    fn markActive(self) void {
+        const id = self.sceneId()
+        var rows = col.NewMap<sinty.SidebarRow>()
+        self.change(fn(&state studioState) void capture(&rows) {
+            state.rows.Each(fn(name String, row sinty.SidebarRow) void capture(&rows) { rows.Set(name, row) })
+        })
+        rows.Each(fn(name String, row sinty.SidebarRow) void capture(id) { row.SetActive(text.Equal(name, id)) })
+    }
+
+    fn showScene(self, scene led.LedScene, id String, path String) void {
+        const now = gio.GetMonotonicTime()
+        self.change(fn(&state studioState) void capture(scene, id, path, now) {
+            state.scene = scene.Copy()
+            state.id = text.Copy(id)
+            state.path = text.Copy(path)
+            state.selected = scene.Layers.Len() - 1
+            state.frame = 0
+            state.started = now
+            state.dirty = false
+        })
+        self.matrix.SetSize(scene.Width, scene.Height)
+        self.markActive()
+        self.refreshAll()
+    }
+
+    fn openBuiltin(self, id String) void {
+        var scene = led.LedSceneBuiltin(id, 13, 8)
+        scene.Name = builtinTitle(id)
+        self.showScene(scene, "builtin:" + id, "")
+        self.setPlaying(true)
+    }
+
+    fn openPath(self, path String) void {
+        match led.LedSceneLoad(path) {
+            Ok(scene): {
+                self.showScene(scene, "file:" + path, path)
+                self.setPlaying(true)
+            }
+            Err(problem): { self.toast(problem) }
+        }
+    }
+
+    fn revert(self) void {
+        const id = self.sceneId()
+        if text.StartsWith(id, "builtin:") {
+            self.openBuiltin(texts.Slice(id, 8, text.ByteLen(id)))
+            return
+        }
+        const path = self.savePath()
+        if path != "" { self.openPath(path) }
+    }
+
+    fn newScene(self) void {
+        const width = self.sceneWidth()
+        const height = self.sceneHeight()
+        var scene = led.NewLedScene(tr("Untitled Scene"), width, height)
+        var layer = led.NewLedLayer()
+        layer.Kind = .Bitmap
+        layer.Width = width
+        layer.Height = height
+        layer.Frames.Push(led.NewLedFrame(width, height))
+        scene.Layers.Push($layer)
+        self.showScene(scene, "", "")
+        self.setPlaying(false)
+        self.ribbon.Ribbon.SetActiveContext("draw")
+    }
+
+    /// Opens a copy of a scene file, not saved yet.
+    fn ImportFile(self, path String) void {
+        if path == "" return
+        match led.LedSceneLoad(path) {
+            Ok(scene): {
+                self.showScene(scene, "", "")
+                self.change(fn(&state studioState) void { state.dirty = true })
+                self.refreshTitle()
+            }
+            Err(problem): {
+                self.toast(fill(tr("Cannot open %s: %s"), [gio.PrintfS(gio.PathBasename(path)), gio.PrintfS(problem)]))
+            }
+        }
+    }
+
+    fn chooseImport(self) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(tr("Import Scene"))
+        dialog.SetFilters([sceneFilter()])
+        const window = self.handle()
+        dialog.OpenAsync(.Some(self.Shell.Window), .None, fn(
+                asked sit.FileDialog,
+                $result sit.FileDialogResult
+            ) void capture(window) {
+                const chosen = asked.OpenFinish($result) else { return }
+                window.ImportFile(pathOf(chosen))
+            })
+    }
+
+    fn chooseExport(self) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(tr("Export Scene"))
+        dialog.SetInitialName(self.fileStem() + ".json")
+        dialog.SetFilters([sceneFilter()])
+        const window = self.handle()
+        dialog.SaveAsync(.Some(self.Shell.Window), .None, fn(
+                asked sit.FileDialog,
+                $result sit.FileDialogResult
+            ) void capture(window) {
+                const chosen = asked.SaveFinish($result) else { return }
+                const path = pathOf(chosen)
+                if path == "" return
+                match window.scene().Save(path) {
+                    Ok: { window.toast(fill(tr("Exported to %s"), [gio.PrintfS(gio.PathBasename(path))])) }
+                    Err(problem): { window.toast(problem) }
+                }
+            })
+    }
+
+    fn fileStem(self) String {
+        const name = gio.Utf8Strdown(gio.StrStrip(self.sceneName()))
+        const stem = texts.Replace(texts.Replace(name, "/", "-"), " ", "-")
+        if stem == "" { "scene" } else { stem }
+    }
+
+    fn save(self) bool {
+        if self.savePath() == "" {
+            var target = savedScenePath(self.fileStem())
+            var number = 2
+            while sinty.FileExists(target) {
+                target = savedScenePath(fill("%s-%d", [gio.PrintfS(self.fileStem()), gio.PrintfD(i64.From(number))]))
+                number += 1
+            }
+            const path = text.Copy(target)
+            self.change(fn(&state studioState) void capture(path) { state.path = text.Copy(path) })
+        }
+        const path = self.savePath()
+        match self.scene().Save(path) {
+            Ok: {}
+            Err(problem): {
+                self.toast(problem)
+                return false
+            }
+        }
+        self.change(fn(&state studioState) void capture(path) {
+            state.id = "file:" + path
+            state.dirty = false
+        })
+        self.rebuildSidebar()
+        self.refreshTitle()
+        true
+    }
+
+    fn useOnMatrix(self) void {
+        const dirty = self.isOn(fn(&state studioState) bool { state.dirty })
+        if (self.savePath() == "" || dirty) && !self.save() return
+        const name = gio.PathBasename(self.savePath())
+        const stem = texts.Slice(name, 0, text.ByteLen(name) - 5)
+        const settings = matrixSettings() else {
+            self.toast(tr("Saved. This system has no LED matrix settings."))
+            return
+        }
+        discard settings.SetString("led-matrix-scene", "custom:" + stem)
+        discard settings.SetBoolean("led-matrix-enabled", true)
+        self.toast(fill(tr("The matrix now shows “%s”"), [gio.PrintfS(self.sceneName())]))
+    }
+
+    fn togglePreview(self) void {
+        if self.isPreviewing() {
+            self.stopPreview()
+            self.toast(tr("The matrix is back to its own scene"))
+            return
+        }
+        const device = led.LedDeviceOpen() else {
+            self.toast(tr("The matrix is not answering"))
+            self.Shell.SetToggle("preview", false)
+            return
+        }
+        const window = self.handle()
+        discard device.ConnectLost(fn() void capture(window) {
+            window.forgetDevice()
+            if window.Shell.Window.IsAlive() { window.Shell.SetToggle("preview", false) }
+        })
+        discard device.Hold(true)
+        self.change(fn(&state studioState) void capture(device) {
+            state.device = .Some(device)
+            state.previewing = true
+        })
+        self.Shell.SetToggle("preview", true)
+        self.toast(tr("Previewing on the matrix"))
+    }
+
+    fn forgetDevice(self) void {
+        self.change(fn(&state studioState) void {
+            state.device = .None
+            state.previewing = false
+        })
+    }
+
+    fn stopPreview(self) void {
+        match self.device() {
+            Some(device): {
+                discard device.Hold(false)
+                device.Close()
+            }
+            None: {}
+        }
+        self.forgetDevice()
+        if self.Shell.Window.IsAlive() { self.Shell.SetToggle("preview", false) }
+    }
+
+    fn stop(self) void {
+        const tick = studioRead<u32>(self.key(), fn(&state studioState) u32 { state.tick }) else { return }
+        self.change(fn(&state studioState) void { state.tick = 0 })
+        if tick != 0 { discard sit.RemoveSource(tick) }
+        self.stopPreview()
+    }
+
+    fn setupActions(self) void {
+        const window = self.handle()
+        self.Shell.AddCommand("new", fn() void capture(window) { window.newScene() })
+        self.Shell.AddCommand("import", fn() void capture(window) { window.chooseImport() })
+        self.Shell.AddCommand("save", fn() void capture(window) { discard window.save() })
+        self.Shell.AddCommand("export", fn() void capture(window) { window.chooseExport() })
+        self.Shell.AddCommand("close", fn() void capture(window) { window.Shell.Window.Close() })
+        self.Shell.AddCommand("revert", fn() void capture(window) { window.revert() })
+        self.Shell.AddCommand("use", fn() void capture(window) { window.useOnMatrix() })
+        self.Shell.AddCommand("play-pause", fn() void capture(window) { window.setPlaying(!window.isPlaying()) })
+        self.Shell.AddCommand("prev-frame", fn() void capture(window) { window.stepFrame(-1) })
+        self.Shell.AddCommand("next-frame", fn() void capture(window) { window.stepFrame(1) })
+        self.Shell.AddCommand("zoom-in", fn() void capture(window) { window.setZoom(window.zoom() + 1) })
+        self.Shell.AddCommand("zoom-out", fn() void capture(window) { window.setZoom(window.zoom() - 1) })
+        self.Shell.AddCommand("zoom-fit", fn() void capture(window) { window.setZoom(0) })
+        self.Shell.AddCommand("duplicate-frame", fn() void capture(window) { window.duplicateFrame() })
+        self.Shell.AddCommand("remove-frame", fn() void capture(window) { window.removeFrame() })
+        self.Shell.AddCommand("clear-frame", fn() void capture(window) { window.clearFrame() })
+        self.Shell.AddCommand("layer-up", fn() void capture(window) { window.moveLayer(1) })
+        self.Shell.AddCommand("layer-down", fn() void capture(window) { window.moveLayer(-1) })
+        self.Shell.AddCommand("layer-duplicate", fn() void capture(window) { window.duplicateLayer() })
+        self.Shell.AddCommand("layer-delete", fn() void capture(window) { window.deleteLayer() })
+        self.Shell.AddCommand("toggle-sidebar", fn() void capture(window) {
+            window.Shell.SetSidebarVisible(!window.Shell.SidebarVisible())
+        })
+        self.Shell.AddCommand("toggle-inspector", fn() void capture(window) {
+            window.inspectorToggle.SetActive(!window.inspectorToggle.GetActive())
+        })
+        self.Shell.AddToggleCommand("eraser", false, fn(on bool) void { discard on })
+        self.Shell.AddToggleCommand("grid", true, fn(on bool) void capture(window) { window.matrix.SetShowGrid(on) })
+        self.Shell.AddToggleCommand("preview", false, fn(on bool) void capture(window) {
+            if on != window.isPreviewing() { window.togglePreview() }
+        })
+        self.Shell.AddValueCommand("add-layer", "s", fn(kind sinty.Variant) void capture(window) {
+            window.addLayer(led.LedLayerKindFrom(kind.Text()))
+        })
+    }
+
+    fn connectRibbon(self) void {
+        const window = self.handle()
+        self.ribbon.Level.OnChanged(fn(id String) void capture(window) {
+            const level = parse.I32(id) else { return }
+            window.change(fn(&state studioState) void capture(level) { state.level = level })
+        })
+        self.ribbon.Duration.OnChanged(fn(id String) void capture(window) {
+            const duration = parse.I32(id) else { return }
+            window.setFrameDuration(duration)
+        })
+        self.ribbon.Size.OnChanged(fn(id String) void capture(window) {
+            const parts = texts.Split(id, 120)
+            if parts.Len() < 2 return
+            const width = parse.I32(parts.At(0)) else { return }
+            const height = parse.I32(parts.At(1)) else { return }
+            window.resize(width, height)
+        })
+        self.ribbon.Color.OnChanged(fn(id String) void capture(window) { window.setColor(id) })
+    }
+
+    fn connectStage(self) void {
+        const window = self.handle()
+        self.matrix.OnPaint(fn(x i32, y i32, erase bool, first bool) void capture(window) {
+            discard first
+            window.paint(x, y, erase)
+        })
+        self.matrix.OnStrokeFinished(fn() void capture(window) {
+            window.markDirty()
+            window.refreshFrames()
+            window.refreshLayers()
+        })
+        const wheel = sit.NewEventControllerScroll(sit.EventControllerScrollFlagsVertical())
+        discard wheel.OnScroll(fn(dx f64, dy f64) bool capture(window, wheel) {
+            discard dx
+            if (wheel.GetCurrentEventState() & sit.ModifierTypeControlMask()) == 0 return false
+            window.setZoom(window.zoom() + if dy < 0.0 { 1 } else { -1 })
+            true
+        })
+        self.stage.AddController(wheel)
+    }
+}
+
+/// Opens the settings of the LED matrix, when this system has them.
+fn matrixSettings() Option<gio.Settings> {
+    if !gio.SchemaHasKey("dev.sinty.desktop", "led-matrix-scene") return .None
+    sinty.SafeSettings("dev.sinty.desktop")
+}
+
+fn sceneFilter() sit.FileFilter {
+    const filter = sit.NewFileFilter()
+    filter.SetName(tr("LED Scenes"))
+    filter.AddPattern("*.json")
+    filter
+}
+
+/// Turns the answer of a file dialog into a path.
+fn pathOf(chosen String) String {
+    if text.StartsWith(chosen, "file:") return sinty.PathFromUri(chosen)
+    text.Copy(chosen)
+}
+
+fn setupAccels(application sinty.Application) void {
+    application.SetAccels("win.new", ["<Control>n"])
+    application.SetAccels("win.import", ["<Control>o"])
+    application.SetAccels("win.save", ["<Control>s"])
+    application.SetAccels("win.export", ["<Control><Shift>s"])
+    application.SetAccels("win.prev-frame", ["comma"])
+    application.SetAccels("win.next-frame", ["period"])
+    application.SetAccels("win.zoom-in", ["<Control>plus", "<Control>equal"])
+    application.SetAccels("win.zoom-out", ["<Control>minus"])
+    application.SetAccels("win.zoom-fit", ["<Control>0"])
+    application.SetAccels("win.layer-delete", ["Delete"])
+    application.SetAccels("win.toggle-sidebar", ["F9"])
+    application.SetAccels("win.toggle-inspector", ["F4"])
+    application.SetAccels("win.eraser", ["e"])
+}
+
+/// Creates the window and shows the clock scene.
+fn newStudioWindow(host sinty.AppHost) StudioWindow {
+    setupAccels(host.Application)
+    const shell = host.NewWindow(tr("LED Studio"), 1240, 780)
+    const key = sinty.WidgetKey(shell.Window)
+    studios.Edit(fn(&all col.Map<studioState>) void capture(key) { all.Set(key, newStudioState()) })
+    const sidebar = sinty.NewAppSidebar(220)
+    shell.SetSidebar(sidebar.Root)
+    shell.SetSidebarVisible(true)
+    const ribbon = newStudioRibbon()
+    sinty.ApplyViewEdge(ribbon.Ribbon.Root)
+
+    const matrix = sinty.NewLedMatrixView()
+    matrix.SetShowGrid(true)
+    matrix.SetPadding(24)
+    const stage = sit.NewScrolledWindow()
+    stage.SetVexpand(true)
+    stage.SetChild(matrix.Widget.Widget)
+    stage.AddCssClass("ledstudio-stage")
+
+    const strip = sinty.NewControlStrip(6, 6)
+    strip.Box.SetMarginStart(12)
+    strip.Box.SetMarginEnd(12)
+    strip.AddSpacer()
+    strip.AddIconButton("media-skip-backward-symbolic", tr("Previous Frame"), .None).SetActionName("win.prev-frame")
+    const play = strip.AddIconButton("media-playback-start-symbolic", tr("Play or Pause (Space)"), .None)
+    play.SetActionName("win.play-pause")
+    strip.AddIconButton("media-skip-forward-symbolic", tr("Next Frame"), .None).SetActionName("win.next-frame")
+    const position = strip.AddNumericLabel()
+    strip.AddSpacer()
+    strip.AddIconButton("zoom-out-symbolic", tr("Zoom Out (Ctrl+-)"), .None).SetActionName("win.zoom-out")
+    const zoomLabel = strip.AddNumericLabel()
+    strip.AddIconButton("zoom-in-symbolic", tr("Zoom In (Ctrl++)"), .None).SetActionName("win.zoom-in")
+    strip.AddIconButton("zoom-fit-best-symbolic", tr("Fit (Ctrl+0)"), .None).SetActionName("win.zoom-fit")
+
+    const framesPanel = sit.NewBox(.Vertical, 0)
+    framesPanel.SetMarginStart(12)
+    framesPanel.SetMarginEnd(12)
+    framesPanel.SetMarginBottom(10)
+    const framesList = sit.NewBox(.Horizontal, 4)
+    framesList.AddCssClass("ledstudio-frames")
+    const framesScroll = sit.NewScrolledWindow()
+    framesScroll.SetPolicy(.Automatic, .Never)
+    framesScroll.SetChild(framesList)
+    framesPanel.Append(framesScroll)
+
+    const center = sit.NewBox(.Vertical, 0)
+    center.SetHexpand(true)
+    center.SetVexpand(true)
+    center.AddCssClass("ledstudio-center")
+    center.Append(stage)
+    center.Append(strip.Box)
+    center.Append(framesPanel)
+
+    const inspector = sinty.NewInspectorPanel(320, true)
+    inspector.SetScrollPages(true)
+    inspector.SetCompactTabs(true)
+    const properties = sit.NewBox(.Vertical, 18)
+    const layersPage = sit.NewBox(.Vertical, 6)
+    const dataPage = sit.NewBox(.Vertical, 18)
+    inspector.AddPage("properties", tr("Properties"), "document-properties-symbolic", properties, true)
+    inspector.AddPage("layers", tr("Layers"), "view-list-symbolic", layersPage, true)
+    inspector.AddPage("data", tr("Test Data"), "utilities-system-monitor-symbolic", dataPage, true)
+    inspector.OnPageChosen(fn(name String) void capture(inspector) { inspector.SetPage(name) })
+    inspector.SetPage("properties")
+
+    const column = sit.NewBox(.Vertical, 0)
+    column.SetHexpand(true)
+    column.Append(ribbon.Ribbon.Root)
+    column.Append(center)
+    const workspace = sit.NewBox(.Horizontal, 0)
+    workspace.Append(column)
+    workspace.Append(inspector.Widget)
+    shell.SetContent(workspace)
+
+    const toggle = sit.NewToggleButton()
+    toggle.SetIconName("view-dual-symbolic")
+    toggle.SetTooltipText(tr("Inspector (F4)"))
+    toggle.SetActive(true)
+    discard toggle.OnToggled(fn() void capture(inspector, toggle) { inspector.Widget.SetVisible(toggle.GetActive()) })
+
+    const window = StudioWindow {
+        Shell = shell
+        sidebar = sidebar
+        ribbon = ribbon
+        matrix = matrix
+        stage = stage
+        playButton = play
+        position = position
+        zoomLabel = zoomLabel
+        framesPanel = framesPanel
+        framesList = framesList
+        inspector = inspector
+        inspectorToggle = toggle
+        properties = properties
+        layersPage = layersPage
+        layersList = sit.NewListBox()
+        layerUp = barButton("go-up-symbolic", tr("Move Up"), "win.layer-up")
+        layerDown = barButton("go-down-symbolic", tr("Move Down"), "win.layer-down")
+        layerDelete = barButton("user-trash-symbolic", tr("Delete"), "win.layer-delete")
+        layerDuplicate = barButton("edit-copy-symbolic", tr("Duplicate"), "win.layer-duplicate")
+        dataPage = dataPage
+        liveClock = sinty.NewSwitchRow(tr("Live Clock"), tr("Keep time and date current"), true)
+    }
+    window.seedValues()
+    window.setupActions()
+    window.connectRibbon()
+    window.connectStage()
+    window.fillLayersPage()
+    window.fillDataPage()
+    window.updateZoomLabel()
+
+    ribbon.Ribbon.Attach(shell)
+    discard shell.AddBubbleIcon("document-save-symbolic", tr("Save (Ctrl+S)"), fn() void capture(window) {
+        discard window.save()
+    })
+    shell.AddBubbleWidget(toggle)
+    discard shell.AddBubbleSuggestedAction(tr("Use on Matrix"), fn() void capture(window) { window.useOnMatrix() })
+
+    window.rebuildSidebar()
+    window.openBuiltin("clock")
+    const tick = sit.AddTimeout(0, 40, fn() bool capture(window) {
+        if !window.Shell.Window.IsAlive() return false
+        window.tick()
+        true
+    })
+    window.change(fn(&state studioState) void capture(tick) { state.tick = tick })
+    discard shell.Window.OnCloseRequest(fn() bool capture(window) {
+        window.stop()
+        false
+    })
+    discard shell.Window.OnDestroy(fn() void capture($key, window) {
+        window.stop()
+        forgetStudio(key)
+    })
+    window
+}
+
+/// Drops the state of a window that is gone.
+fn forgetStudio(key String) void {
+    const gone = studios.Edit(fn(&all col.Map<studioState>) Option<studioState> capture(key) { all.Remove(key) })
+    match gone {
+        Some(state): { state.context.Release() }
+        None: {}
+    }
+}

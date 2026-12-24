@@ -1,0 +1,255 @@
+package main
+
+import sinty
+import sinty.collections as col
+import sinty.led
+import sit.gio as gio
+import std.text
+import texts
+
+/// What the window shows and how; path and id are empty for a scene that was never saved.
+struct studioState {
+    scene led.LedScene
+    context led.LedContext
+    id String
+    path String
+    selected i32
+    frame i32
+    playing bool
+    started i64
+    tick u32
+    dirty bool
+    syncing bool
+    level i32
+    zoom i32
+    device Option<led.LedDevice>
+    previewing bool
+    rowNames texts.List
+    rows col.Map<sinty.SidebarRow>
+
+    fn hasLayer(self) bool { self.selected >= 0 && self.selected < self.scene.Layers.Len() }
+
+    fn layer(self) Option<led.LedLayer> {
+        if !self.hasLayer() return .None
+        .Some(col.At(self.scene.Layers, self.selected))
+    }
+
+    /// Counts the frames of the selected drawing; 0 when the selected layer is not a drawing.
+    fn frameCount(self) i32 {
+        if !self.hasLayer() return 0
+        var count = 0
+        self.scene.Layers.Visit(self.selected, fn(layer led.LedLayer) void capture(&count) {
+            if isDrawing(layer) { count = layer.Frames.Len() }
+        })
+        count
+    }
+
+    fn changeLayer(&self, change fn(&led.LedLayer) void) void {
+        if !self.hasLayer() return
+        const index = self.selected
+        self.scene.Layers.Edit(index, change)
+    }
+
+    /// Changes the current frame of the selected drawing.
+    fn changeFrame(&self, change fn(&led.LedFrame) void) void {
+        const count = self.frameCount()
+        if count == 0 return
+        const at = clamped(self.frame, 0, count - 1)
+        self.changeLayer(fn(&layer led.LedLayer) void capture(at, change) { layer.Frames.Edit(at, change) })
+    }
+
+    fn frameDuration(self) i32 {
+        var duration = 0
+        const at = self.frame
+        if at < 0 || at >= self.frameCount() return 0
+        self.scene.Layers.Visit(self.selected, fn(layer led.LedLayer) void capture(at, &duration) {
+            layer.Frames.Visit(at, fn(frame led.LedFrame) void capture(&duration) { duration = frame.DurationMs })
+        })
+        duration
+    }
+
+    /// Paints what the matrix shows at a time: the scene while it plays, the edited frame over the other layers otherwise.
+    fn picture(self, now i64) col.Vec<i32> {
+        if self.playing || self.frameCount() == 0 {
+            return led.LedRender(self.scene, self.context, (now - self.started) / 1000)
+        }
+        const layer = self.layer() else { return col.NewVec<i32>() }
+        var others = led.NewLedScene(self.scene.Name, self.scene.Width, self.scene.Height)
+        var index = 0
+        while index < self.scene.Layers.Len() {
+            if index != self.selected { others.Layers.Push(col.At(self.scene.Layers, index)) }
+            index += 1
+        }
+        var pixels = led.LedRender(others, self.context, 0)
+        const mine = led.LedRender(onlyLayer(self.scene, layer, self.frame), self.context, 0)
+        var at = 0
+        while at < pixels.Len() {
+            const level = col.IntAt(mine, at)
+            if level > 0 { pixels.Put(at, level) }
+            at += 1
+        }
+        pixels
+    }
+}
+
+fn newStudioState() studioState {
+    studioState {
+        scene = led.NewLedScene("", 13, 8)
+        context = led.NewLedContext()
+        id = ""
+        path = ""
+        selected = 0
+        frame = 0
+        playing = true
+        started = 0
+        tick = 0
+        dirty = false
+        syncing = false
+        level = 7
+        zoom = 0
+        device = .None
+        previewing = false
+        rowNames = texts.NewList()
+        rows = col.NewMap<sinty.SidebarRow>()
+    }
+}
+
+@threadlocal
+var studios col.Map<studioState> = col.NewMap<studioState>()
+
+/// Reads a value from the state of a window; nothing once the window is gone.
+fn studioRead<T>(key String, read fn(&studioState) T) Option<T> {
+    var answer Option<T> = .None
+    studios.Edit(fn(&all col.Map<studioState>) void capture(key, read, &answer) {
+        discard all.Edit(key, fn(&state studioState) void capture(read, &answer) { answer = .Some(read(&state)) })
+    })
+    answer
+}
+
+fn clamped(value i32, low i32, high i32) i32 {
+    if value < low return low
+    if value > high return high
+    value
+}
+
+fn larger(first i32, second i32) i32 { if first > second { first } else { second } }
+
+fn smaller(first i32, second i32) i32 { if first < second { first } else { second } }
+
+fn isDrawing(layer led.LedLayer) bool {
+    match layer.Kind {
+        Bitmap: true
+        _: false
+    }
+}
+
+fn isTextLayer(layer led.LedLayer) bool {
+    match layer.Kind {
+        Text: true
+        _: false
+    }
+}
+
+fn isBarLayer(layer led.LedLayer) bool {
+    match layer.Kind {
+        Bar: true
+        _: false
+    }
+}
+
+/// Makes a scene of one layer, always shown, with a single frame when it is a drawing.
+fn onlyLayer(scene led.LedScene, layer led.LedLayer, frame i32) led.LedScene {
+    var alone = led.NewLedScene(scene.Name, scene.Width, scene.Height)
+    var copy = layer.Copy()
+    copy.Visible = true
+    copy.When = ""
+    copy.BlinkMs = 0
+    if isDrawing(copy) && frame >= 0 && frame < copy.Frames.Len() {
+        var frames = col.NewVec<led.LedFrame>()
+        frames.Push(col.At(copy.Frames, frame))
+        copy.Frames = frames
+    }
+    alone.Layers.Push($copy)
+    alone
+}
+
+/// Packs the levels of the pixels the way the matrix view takes them.
+fn packed(pixels col.Vec<i32>) String {
+    const data = led.LedPixelBytes(pixels)
+    texts.Lossy(data)
+}
+
+fn kindLabel(kind led.LedLayerKind) String {
+    match kind {
+        Bitmap: tr("Drawing")
+        Bar: tr("Bar")
+        Text: tr("Text")
+    }
+}
+
+fn layerTitle(layer led.LedLayer) String {
+    if layer.Name != "" return text.Copy(layer.Name)
+    if isTextLayer(layer) return text.Copy(layer.Text)
+    if isBarLayer(layer) return text.Copy(layer.Source)
+    kindLabel(layer.Kind)
+}
+
+fn builtinTitle(id String) String {
+    if id == "now-playing" return tr("Now Playing")
+    if id == "notifications" return tr("Notifications")
+    if id == "system" return tr("System Load")
+    if id == "battery" return tr("Battery")
+    tr("Clock")
+}
+
+fn builtinIcon(id String) String {
+    if id == "now-playing" return "audio-x-generic-symbolic"
+    if id == "notifications" return "preferences-system-notifications-symbolic"
+    if id == "system" return "utilities-system-monitor-symbolic"
+    if id == "battery" return "battery-good-symbolic"
+    "preferences-system-time-symbolic"
+}
+
+/// Lists the names of the scenes saved by the user, without their extension.
+fn savedScenes() texts.List {
+    var stems = texts.NewList()
+    const names = sinty.FolderNames(led.LedSceneUserDir())
+    var index = 0
+    while index < names.Len() {
+        const name = names.At(index)
+        index += 1
+        if text.EndsWith(name, ".json") { stems.Append(texts.Slice(name, 0, text.ByteLen(name) - 5)) }
+    }
+    stems
+}
+
+fn savedScenePath(stem String) String { led.LedSceneUserDir() + "/" + stem + ".json" }
+
+fn presetSizes() [10]i32 { [13, 8, 12, 8, 16, 16, 32, 8, 64, 32] }
+
+fn presetLabel(width i32, height i32) String {
+    if width == 13 && height == 8 return tr("Arduino UNO Q, 13 × 8")
+    fill("%d × %d", [gio.PrintfD(i64.From(width)), gio.PrintfD(i64.From(height))])
+}
+
+fn zoomSteps() [8]i32 { [0, 8, 12, 16, 24, 32, 48, 64] }
+
+fn dataKeys() [13]String {
+    [
+        "time",
+        "date",
+        "weekday",
+        "battery",
+        "charging",
+        "cpu",
+        "memory",
+        "media",
+        "media_progress",
+        "playing",
+        "volume",
+        "notifications",
+        "notification_count"
+    ]
+}
+
+fn isClockKey(key String) bool { key == "time" || key == "date" || key == "weekday" }

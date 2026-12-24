@@ -1,4 +1,4 @@
-project('singularity-ledstudio', ['vala', 'c'],
+project('singularity-ledstudio', 'c',
   version: '0.1.0',
   meson_version: '>= 0.59.0'
 )
@@ -7,24 +7,47 @@ i18n = import('i18n')
 add_project_arguments('-DGETTEXT_PACKAGE="singularity-ledstudio"', language: 'c')
 subdir('po')
 
-gtk_dep = dependency('gtk4')
-gee_dep = dependency('gee-0.8')
-json_dep = dependency('json-glib-1.0')
+foundation_binary = get_option('foundation_binary')
 
-libsingularity_dep = dependency('singularity-1.0',
-  fallback: ['libsingularity', 'libsingularity_dep']
-)
+if get_option('legacy_vala')
+  add_languages('vala', native: false)
 
-if not meson.is_subproject() and libsingularity_dep.type_name() == 'internal'
-  libsingularity_vapi_dir = join_paths(meson.project_build_root(), 'subprojects', 'libsingularity')
-  add_project_arguments(['--vapidir=' + libsingularity_vapi_dir], language: 'vala')
+  gtk_dep = dependency('sit-1')
+  gee_dep = dependency('gee-0.8')
+  json_dep = dependency('json-glib-1.0')
+
+  libsingularity_dep = dependency('singularity-1.0',
+    fallback: ['libsingularity', 'libsingularity_dep']
+  )
+
+  if not meson.is_subproject() and libsingularity_dep.type_name() == 'internal'
+    libsingularity_vapi_dir = join_paths(meson.project_build_root(), 'subprojects', 'libsingularity')
+    add_project_arguments(['--vapidir=' + libsingularity_vapi_dir], language: 'vala')
+  endif
+
+  executable('singularity-ledstudio',
+    files('legacy/src/app.vala', 'legacy/src/ribbon.vala', 'legacy/src/window.vala', 'legacy/src/agent_intents.vala'),
+    dependencies: [gtk_dep, gee_dep, json_dep, libsingularity_dep],
+    install: true
+  )
+elif foundation_binary == ''
+  foundationc = find_program('foundationc')
+  custom_target('singularity-ledstudio',
+    output: 'singularity-ledstudio',
+    command: [foundationc, 'build', meson.current_source_dir() / 'singularity-ledstudio',
+              '--backend', 'llvm', '-o', '@OUTPUT@'],
+    build_always_stale: true,
+    build_by_default: true,
+    install: true,
+    install_dir: get_option('bindir')
+  )
+else
+  install_data(foundation_binary,
+    rename: 'singularity-ledstudio',
+    install_mode: 'rwxr-xr-x',
+    install_dir: get_option('bindir')
+  )
 endif
-
-executable('singularity-ledstudio',
-  files('src/app.vala', 'src/ribbon.vala', 'src/window.vala', 'src/agent_intents.vala'),
-  dependencies: [gtk_dep, gee_dep, json_dep, libsingularity_dep],
-  install: true
-)
 
 install_data('data/dev.sinty.ledstudio.desktop',
   install_dir: get_option('datadir') / 'applications'

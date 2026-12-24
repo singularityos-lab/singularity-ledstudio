@@ -10,18 +10,21 @@ Scenes combine text, drawings with frames and bars fed by live values (time, bat
 
 ## Requirements
 
-- [Meson](https://mesonbuild.com/) ≥ 1.0
-- [Vala](https://vala.dev/) compiler
-- GTK4, libgee-0.8, json-glib
-- [libsingularity](https://github.com/singularityos-lab/libsingularity)
+- Foundation SDK
+- Meson and Ninja
+- SIT and libsingularity
 
-## Build & Install
+## Build and install
 
 ```sh
 meson setup build
 meson compile -C build
 meson install -C build
 ```
+
+The Foundation workspace is at the repository root. Meson builds the
+`singularity-ledstudio` member by default. Distributors can pass an existing executable
+with `-Dfoundation_binary=/absolute/path/to/singularity-ledstudio`.
 
 ## License
 

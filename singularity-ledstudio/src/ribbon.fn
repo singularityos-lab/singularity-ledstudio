@@ -1,0 +1,109 @@
+package main
+
+import sinty
+import sinty.led
+import std.format
+
+/// The ribbon over the matrix, with the selectors the window reads and fills in.
+struct studioRibbon {
+    Ribbon sinty.ContextRibbon
+    Level sinty.RibbonSelector
+    Duration sinty.RibbonSelector
+    Size sinty.RibbonSelector
+    Color sinty.RibbonSelector
+}
+
+fn newStudioRibbon() studioRibbon {
+    const ribbon = sinty.NewContextRibbon(applicationId())
+    buildHome(ribbon.AddContext("home", tr("Home"), "go-home-symbolic"))
+    buildInsert(ribbon.AddContext("insert", tr("Insert"), "list-add-symbolic"))
+    const draw = ribbon.AddContext("draw", tr("Draw"), "applications-graphics-symbolic")
+    addToggle(draw, "edit-clear-symbolic", tr("Eraser"), "win.eraser", true)
+    const level = newLevelSelector(draw)
+    discard draw.AddSeparator()
+    addButton(draw, "edit-copy-symbolic", tr("Duplicate Frame"), "win.duplicate-frame")
+    addButton(draw, "user-trash-symbolic", tr("Remove Frame"), "win.remove-frame")
+    addButton(draw, "edit-clear-all-symbolic", tr("Clear Frame"), "win.clear-frame")
+    const duration = newDurationSelector(draw)
+    const shown = ribbon.AddContext("view", tr("View"), "view-reveal-symbolic")
+    const size = newSizeSelector(shown)
+    const color = newColorSelector(shown)
+    discard shown.AddSeparator()
+    addToggle(shown, "view-grid-symbolic", tr("Grid"), "win.grid", false)
+    studioRibbon { Ribbon = ribbon Level = level Duration = duration Size = size Color = color }
+}
+
+fn addButton(context sinty.RibbonContext, icon String, label String, command String) void {
+    discard context.AddButton(icon, label, "", command, .None)
+}
+
+fn addToggle(context sinty.RibbonContext, icon String, label String, command String, labelled bool) void {
+    const toggle = context.AddToggle(icon, label, "", command, .None)
+    toggle.Item.SetLabelInCompact(labelled)
+}
+
+fn addLayerButton(context sinty.RibbonContext, icon String, label String, tooltip String, kind String) void {
+    const button = context.AddButton(icon, label, tooltip, "win.add-layer", .Some(sinty.VariantText(kind)))
+    button.Item.SetLabelInCompact(true)
+}
+
+fn buildHome(context sinty.RibbonContext) void {
+    addButton(context, "document-new-symbolic", tr("New Scene"), "win.new")
+    addButton(context, "document-open-symbolic", tr("Import"), "win.import")
+    addButton(context, "document-save-symbolic", tr("Save"), "win.save")
+    addButton(context, "document-save-as-symbolic", tr("Export"), "win.export")
+    discard context.AddSeparator()
+    discard context.AddButton("edit-undo-symbolic", tr("Revert"), tr("Discard Unsaved Changes"), "win.revert", .None)
+    if !led.LedDevicePresent() return
+    discard context.AddSeparator()
+    addToggle(context, "video-display-symbolic", tr("Preview on Matrix"), "win.preview", true)
+}
+
+fn buildInsert(context sinty.RibbonContext) void {
+    addLayerButton(context, "insert-text-symbolic", tr("Text"), tr("Add a Text Layer"), "text")
+    addLayerButton(context, "applications-graphics-symbolic", tr("Drawing"), tr("Add a Drawing Layer"), "bitmap")
+    addLayerButton(context, "view-continuous-symbolic", tr("Bar"), tr("Add a Bar Layer"), "bar")
+}
+
+fn newLevelSelector(context sinty.RibbonContext) sinty.RibbonSelector {
+    const selector = context.AddSelector(tr("Pixel Brightness"), 8, "")
+    var level = 7
+    while level >= 1 {
+        selector.AddOption(format.I32(level), fillNumber(tr("Level %d"), level))
+        level -= 1
+    }
+    selector.SetText(fillNumber(tr("Level %d"), 7))
+    selector
+}
+
+fn newDurationSelector(context sinty.RibbonContext) sinty.RibbonSelector {
+    const selector = context.AddSelector(tr("Frame Duration"), 7, "")
+    for duration in [50, 100, 150, 250, 500, 1000, 2000] {
+        selector.AddOption(format.I32(duration), fillNumber(tr("%d ms"), duration))
+    }
+    selector
+}
+
+fn newSizeSelector(context sinty.RibbonContext) sinty.RibbonSelector {
+    const selector = context.AddSelector(tr("Matrix Size"), 14, "")
+    const sizes = presetSizes()
+    var index usize = 0
+    while index + 1 < len(sizes) {
+        const width = sizes[index]
+        const height = sizes[index + 1]
+        index += 2
+        selector.AddOption(format.I32(width) + "x" + format.I32(height), presetLabel(width, height))
+    }
+    selector
+}
+
+fn newColorSelector(context sinty.RibbonContext) sinty.RibbonSelector {
+    const selector = context.AddSelector(tr("LED Color"), 7, "")
+    selector.AddOption("#ff5a3c", tr("Red"))
+    selector.AddOption("#ffb02e", tr("Amber"))
+    selector.AddOption("#39d353", tr("Green"))
+    selector.AddOption("#3fa7ff", tr("Blue"))
+    selector.AddOption("#f2f4f8", tr("White"))
+    selector.SetText(tr("Red"))
+    selector
+}

@@ -1,0 +1,137 @@
+package main
+
+import sinty
+import sinty.led
+import sit.gio as gio
+import std.parse
+import std.text
+
+fn savedNumber(data sinty.Variant, name String, fallback i32) i32 {
+    const saved = data.Lookup(name) else { return fallback }
+    if saved.Is("i") { saved.Int32() } else { fallback }
+}
+
+fn numberOf(value String) i32 {
+    const number = parse.I32(value) else { return 0 }
+    number
+}
+
+fn savedElapsed(data sinty.Variant) i64 {
+    const saved = data.Lookup("elapsed") else { return 0 }
+    if saved.Is("x") { saved.Int64() } else { 0 }
+}
+
+methods StudioWindow {
+    /// Says why the window cannot move now, when it cannot.
+    fn MoveProblem(self) Option<String> {
+        if !self.isPreviewing() return .None
+        .Some(tr("Stop the preview on the matrix before moving LED Studio"))
+    }
+
+    fn portablePath(self) String {
+        const path = self.savePath()
+        if path == "" { "" } else { sinty.MigrationPortablePath(path) }
+    }
+
+    /// Returns what the window needs to open on another device.
+    fn SaveMigration(self) sinty.Variant {
+        const id = self.sceneId()
+        const playing = self.isPlaying()
+        const level = self.ribbon.Level.Selected()
+        var data = sinty.NewVariantBuilder("a{sv}")
+        data.AddEntry("scene", sinty.VariantText(self.scene().ToJson()))
+        data.AddEntry("id", sinty.VariantText(if text.StartsWith(id, "file:") { "" } else { id }))
+        data.AddEntry("path", sinty.VariantText(self.portablePath()))
+        data.AddEntry("dirty", sinty.VariantBool(self.isOn(fn(&state studioState) bool { state.dirty })))
+        data.AddEntry("layer", sinty.VariantInt32(self.selected()))
+        data.AddEntry("frame", sinty.VariantInt32(self.frame()))
+        data.AddEntry("playing", sinty.VariantBool(playing))
+        if playing {
+            const now = gio.GetMonotonicTime()
+            const started = studioRead<i64>(self.key(), fn(&state studioState) i64 { state.started }) else { now }
+            data.AddEntry("elapsed", sinty.VariantInt64((now - started) / 1000))
+        }
+        data.AddEntry("zoom", sinty.VariantInt32(self.zoom()))
+        const painted = self.number(fn(&state studioState) i32 { state.level })
+        data.AddEntry("level", sinty.VariantText(if level != "" { level } else { fillNumber("%d", painted) }))
+        data.AddEntry("color", sinty.VariantText(self.ribbon.Color.Selected()))
+        data.AddEntry("grid", sinty.VariantBool(self.isToggled("grid")))
+        data.AddEntry("eraser", sinty.VariantBool(self.isToggled("eraser")))
+        data.AddEntry("values", self.savedValues())
+        data.End()
+    }
+
+    fn savedValues(self) sinty.Variant {
+        var values = sinty.NewVariantBuilder("a{ss}")
+        const context = self.context() else { return values.End() }
+        const live = self.liveClock.Active()
+        const keys = context.Keys().Sorted()
+        var index = 0
+        while index < keys.Len() {
+            const key = keys.At(index)
+            index += 1
+            if live && isClockKey(key) continue
+            values.AddPlainEntry(key, sinty.VariantText(context.Value(key)))
+        }
+        values.End()
+    }
+
+    fn restoreValues(self, data sinty.Variant) void {
+        const values = data.Lookup("values") else { return }
+        if !values.Is("a{ss}") return
+        var index = 0
+        while index < values.Len() {
+            const entry = values.At(index)
+            index += 1
+            self.setValue(entry.At(0).Text(), entry.At(1).Text())
+        }
+    }
+
+    /// Opens what SaveMigration kept.
+    fn RestoreMigration(self, data sinty.Variant) void {
+        self.restoreValues(data)
+        const scene = led.LedSceneFromJson(data.LookupText("scene", "")) else { return }
+        const portable = data.LookupText("path", "")
+        const local = if portable == "" { "" } else { sinty.MigrationLocalPath(portable) }
+        const path = if text.StartsWith(local, "/") { local } else { "" }
+        self.showScene(scene, if path != "" { "file:" + path } else { data.LookupText("id", "") }, path)
+        const dirty = data.LookupBool("dirty", false)
+        const layer = clamped(savedNumber(data, "layer", self.selected()), -1, self.layerCount() - 1)
+        self.change(fn(&state studioState) void capture(dirty, layer) {
+            state.dirty = dirty
+            state.selected = layer
+        })
+        const count = self.frameCount()
+        const frame = if count > 0 { clamped(savedNumber(data, "frame", 0), 0, count - 1) } else { 0 }
+        self.change(fn(&state studioState) void capture(frame) { state.frame = frame })
+        self.restoreTools(data)
+        self.setZoom(savedNumber(data, "zoom", 0))
+        const playing = data.LookupBool("playing", true)
+        self.change(fn(&state studioState) void capture(playing) { state.playing = playing })
+        self.refreshAll()
+        const started = gio.GetMonotonicTime() - savedElapsed(data) * 1000
+        self.change(fn(&state studioState) void capture(started) { state.started = started })
+        self.render()
+    }
+
+    fn restoreTools(self, data sinty.Variant) void {
+        const color = data.LookupText("color", "")
+        if color != "" {
+            self.ribbon.Color.SetSelected(color)
+            match sinty.ParseColor(color) {
+                Some(parsed): { self.matrix.SetColor(parsed) }
+                None: {}
+            }
+        }
+        const level = data.LookupText("level", "")
+        if level != "" {
+            self.ribbon.Level.SetSelected(level)
+            const chosen = clamped(numberOf(level), 1, 7)
+            self.change(fn(&state studioState) void capture(chosen) { state.level = chosen })
+        }
+        const grid = data.LookupBool("grid", true)
+        self.Shell.SetToggle("grid", grid)
+        self.matrix.SetShowGrid(grid)
+        self.Shell.SetToggle("eraser", data.LookupBool("eraser", false))
+    }
+}

@@ -1,4 +1,4 @@
-src/app.vala
-src/ribbon.vala
-src/window.vala
+legacy/src/app.vala
+legacy/src/ribbon.vala
+legacy/src/window.vala
 data/dev.sinty.ledstudio.desktop

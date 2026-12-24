@@ -1,0 +1,376 @@
+package main
+
+import sinty
+import sinty.collections as col
+import sinty.led
+import sit
+import sit.gio as gio
+import std.text
+import texts
+
+/// What a row of the layer list shows.
+struct layerSummary {
+    index i32
+    title String
+    kind String
+    shown bool
+    pixels String
+}
+
+fn barButton(icon String, tooltip String, command String) sit.Button {
+    const button = sit.NewButtonFromIconName(icon)
+    button.AddCssClass("flat")
+    button.SetTooltipText(tooltip)
+    button.SetActionName(command)
+    sit.UpdateAccessibleText(button, .Label, tooltip)
+    button
+}
+
+fn eyeIcon(shown bool) String { if shown { "view-reveal-symbolic" } else { "view-conceal-symbolic" } }
+
+fn eyeTooltip(shown bool) String { if shown { tr("Hide") } else { tr("Show") } }
+
+/// Lists the values a bar can follow, with the one it follows now.
+fn barSources(current String) texts.List {
+    var sources = texts.NewList()
+    sources.Append("{battery}")
+    sources.Append("{cpu}")
+    sources.Append("{memory}")
+    sources.Append("{media_progress}")
+    sources.Append("{volume}")
+    if !sources.Contains(current) { sources.Append(text.Copy(current)) }
+    sources
+}
+
+fn scrollLabel(scroll led.LedScroll) String {
+    match scroll {
+        Auto: tr("When Too Long")
+        Always: tr("Always")
+        Never: tr("Never")
+    }
+}
+
+methods StudioWindow {
+    fn fillLayersPage(self) void {
+        const window = self.handle()
+        self.layersList.AddCssClass("ledstudio-layer-list")
+        self.layersList.SetSelectionMode(.None)
+        self.layersList.SetActivateOnSingleClick(true)
+        discard self.layersList.OnRowActivated(fn(row sit.ListBoxRow) void capture(window) {
+            window.selectLayer(window.layerCount() - 1 - row.GetIndex())
+        })
+        self.layersPage.Append(self.layersList)
+        const bar = sit.NewBox(.Horizontal, 4)
+        bar.AddCssClass("ledstudio-layer-bar")
+        const add = sit.NewMenuButton()
+        add.SetIconName("list-add-symbolic")
+        add.AddCssClass("flat")
+        add.SetTooltipText(tr("New Layer"))
+        add.SetMenuModel(sinty.MenuOf([
+                    sinty.NewMenuLine(tr("Text"), "win.add-layer('text')"),
+                    sinty.NewMenuLine(tr("Drawing"), "win.add-layer('bitmap')"),
+                    sinty.NewMenuLine(tr("Bar"), "win.add-layer('bar')")
+                ]))
+        bar.Append(add)
+        bar.Append(self.layerDuplicate)
+        bar.Append(self.layerUp)
+        bar.Append(self.layerDown)
+        const spacer = sit.NewBox(.Horizontal, 0)
+        spacer.SetHexpand(true)
+        bar.Append(spacer)
+        bar.Append(self.layerDelete)
+        self.layersPage.Append(bar)
+    }
+
+    fn fillDataPage(self) void {
+        const clock = sinty.NewPreferencesGroup(tr("Clock"))
+        clock.AddRow(self.liveClock.Action.Row)
+        self.dataPage.Append(clock.Root)
+        const values = sinty.NewDescribedPreferencesGroup(
+            tr("Values"),
+            tr("What the shell would provide to the scene")
+        )
+        const context = self.context() else { return }
+        const window = self.handle()
+        const keys = dataKeys()
+        var index usize = 0
+        while index < len(keys) {
+            const key = text.Copy(keys[index])
+            index += 1
+            const row = sinty.NewEntryRow(key, context.Value(key))
+            const entry = row.Entry
+            row.OnChanged(fn() void capture(window, entry, $key) {
+                if isClockKey(key) { window.liveClock.SetActive(false) }
+                window.setValue(key, entry.GetText())
+                window.refreshLayers()
+            })
+            values.AddRow(row.Row)
+        }
+        self.dataPage.Append(values.Root)
+    }
+
+    fn refreshLayers(self) void {
+        sit.ReleaseChildren(self.layersList)
+        while true {
+            const child = self.layersList.GetFirstChild() else { break }
+            self.layersList.Remove(child)
+        }
+        const scene = self.scene()
+        const context = self.context() else { return }
+        const selected = self.selected()
+        const count = scene.Layers.Len()
+        var index = count - 1
+        while index >= 0 {
+            const layer = col.At(scene.Layers, index)
+            self.addLayerRow(layerSummary {
+                index = index
+                title = layerTitle(layer)
+                kind = kindLabel(layer.Kind)
+                shown = layer.Visible
+                pixels = packed(led.LedRender(onlyLayer(scene, layer, 0), context, 0))
+            }, index == selected, scene.Width, scene.Height)
+            index -= 1
+        }
+        const has = selected >= 0 && selected < count
+        self.layerDelete.SetSensitive(has)
+        self.layerDuplicate.SetSensitive(has)
+        self.layerUp.SetSensitive(has && selected < count - 1)
+        self.layerDown.SetSensitive(has && selected > 0)
+    }
+
+    fn addLayerRow(self, layer layerSummary, current bool, width i32, height i32) void {
+        const row = sit.NewListBoxRow()
+        if current { row.AddCssClass("ledstudio-selected") }
+        const box = sit.NewBox(.Horizontal, 8)
+        box.SetMarginStart(6)
+        box.SetMarginEnd(6)
+        box.SetMarginTop(4)
+        box.SetMarginBottom(4)
+        box.Append(self.thumbnail(layer.pixels, width, height, 48))
+        const labels = sit.NewBox(.Vertical, 0)
+        labels.SetHexpand(true)
+        labels.SetValign(.Center)
+        const name = sit.NewLabel(layer.title)
+        name.SetXalign(0.0)
+        name.SetEllipsize(.End)
+        if !layer.shown { name.AddCssClass("dim-label") }
+        const kind = sit.NewLabel(layer.kind)
+        kind.SetXalign(0.0)
+        kind.AddCssClass("caption")
+        kind.AddCssClass("dim-label")
+        labels.Append(name)
+        labels.Append(kind)
+        box.Append(labels)
+        const eye = sit.NewToggleButton()
+        eye.SetIconName(eyeIcon(layer.shown))
+        eye.SetActive(layer.shown)
+        eye.AddCssClass("flat")
+        eye.AddCssClass("ledstudio-layer-toggle")
+        eye.SetValign(.Center)
+        eye.SetTooltipText(eyeTooltip(layer.shown))
+        const window = self.handle()
+        const index = layer.index
+        discard eye.OnToggled(fn() void capture(window, eye, name, index) {
+            const shown = eye.GetActive()
+            window.change(fn(&state studioState) void capture(index, shown) {
+                    if index >= state.scene.Layers.Len() return
+                    state.scene.Layers.Edit(index, fn(&changed led.LedLayer) void capture(shown) { changed.Visible = shown })
+                })
+            eye.SetIconName(eyeIcon(shown))
+            eye.SetTooltipText(eyeTooltip(shown))
+            if shown { name.RemoveCssClass("dim-label") } else { name.AddCssClass("dim-label") }
+            window.markDirty()
+            window.render()
+        })
+        box.Append(eye)
+        row.SetChild(box)
+        self.layersList.Append(row)
+    }
+
+    fn setSyncing(self, syncing bool) void {
+        self.change(fn(&state studioState) void capture(syncing) { state.syncing = syncing })
+    }
+
+    /// Adds a number row that changes the selected layer.
+    fn addNumber(
+        self,
+        group sinty.PreferencesGroup,
+        label String,
+        low f64,
+        high f64,
+        value i32,
+        $apply fn(&led.LedLayer, i32) void
+    ) void {
+        const row = sinty.NewSpinRow(label, "", low, high, 1.0, f64.From(value))
+        const spin = row.Spin
+        const window = self.handle()
+        discard spin.OnValueChanged(fn() void capture(window, spin, $apply) {
+            if window.isSyncing() return
+            const chosen = sinty.TruncateToInt(spin.GetValue())
+            window.changeLayer(fn(&layer led.LedLayer) void capture(chosen, apply) { apply(&layer, chosen) })
+            window.markDirty()
+            window.refreshLayers()
+            window.render()
+        })
+        group.AddRow(row.Row)
+    }
+
+    /// Adds a text row that changes the selected layer, and says what to refresh after a change.
+    fn addWords(
+        self,
+        group sinty.PreferencesGroup,
+        row sinty.EntryRow,
+        listed bool,
+        painted bool,
+        $apply fn(&led.LedLayer, String) void
+    ) void {
+        const entry = row.Entry
+        const window = self.handle()
+        row.OnChanged(fn() void capture(window, entry, listed, painted, $apply) {
+            const written = entry.GetText()
+            window.changeLayer(fn(&layer led.LedLayer) void capture(written, apply) { apply(&layer, written) })
+            window.markDirty()
+            if listed { window.refreshLayers() }
+            if painted { window.render() }
+        })
+        group.AddRow(row.Row)
+    }
+
+    fn refreshProperties(self) void {
+        self.setSyncing(true)
+        sit.ReleaseChildren(self.properties)
+        sinty.ClearBox(self.properties)
+        const window = self.handle()
+        const sceneGroup = sinty.NewPreferencesGroup(tr("Scene"))
+        const sceneName = sinty.NewEntryRow(tr("Name"), self.sceneName())
+        const nameEntry = sceneName.Entry
+        sceneName.OnChanged(fn() void capture(window, nameEntry) {
+            const written = nameEntry.GetText()
+            window.change(fn(&state studioState) void capture(written) { state.scene.Name = text.Copy(written) })
+            window.markDirty()
+            window.refreshTitle()
+        })
+        sceneGroup.AddRow(sceneName.Row)
+        self.properties.Append(sceneGroup.Root)
+        match self.currentLayer() {
+            Some(layer): {
+                self.addContent(layer)
+                self.addPlace(layer)
+                self.addLook(layer)
+            }
+            None: {
+                self.properties.Append(sinty.InspectorEmptyState(
+                        "view-list-symbolic",
+                        tr("No Layer"),
+                        tr("Add text, a drawing or a bar from Insert")
+                    ))
+            }
+        }
+        self.setSyncing(false)
+    }
+
+    fn addContent(self, layer led.LedLayer) void {
+        const group = sinty.NewPreferencesGroup(kindLabel(layer.Kind))
+        const name = sinty.NewEntryRow(tr("Name"), layer.Name)
+        name.Entry.SetPlaceholderText(layerTitle(layer))
+        self.addWords(group, name, true, false, fn(&changed led.LedLayer, written String) void {
+            changed.Name = text.Copy(written)
+        })
+        match layer.Kind {
+            Text: { self.addTextRows(group, layer) }
+            Bar: { self.addBarRows(group, layer) }
+            Bitmap: {}
+        }
+        self.properties.Append(group.Root)
+    }
+
+    fn addTextRows(self, group sinty.PreferencesGroup, layer led.LedLayer) void {
+        self.addWords(
+            group,
+            sinty.NewEntryRow(tr("Text"), layer.Text),
+            true,
+            true,
+            fn(&changed led.LedLayer, written String) void { changed.Text = text.Copy(written) }
+        )
+        var labels = texts.NewList()
+        labels.Append(scrollLabel(.Auto))
+        labels.Append(scrollLabel(.Always))
+        labels.Append(scrollLabel(.Never))
+        const scroll = sinty.NewSelectionRow(tr("Scroll"), labels, scrollLabel(layer.Scroll))
+        const window = self.handle()
+        scroll.OnSelected(fn(label String) void capture(window) {
+            var chosen led.LedScroll = .Never
+            if label == scrollLabel(.Auto) { chosen = .Auto }
+            if label == scrollLabel(.Always) { chosen = .Always }
+            const now = gio.GetMonotonicTime()
+            window.changeLayer(fn(&changed led.LedLayer) void capture(chosen) { changed.Scroll = chosen })
+            window.change(fn(&state studioState) void capture(now) { state.started = now })
+            window.markDirty()
+        })
+        group.AddRow(scroll.Row())
+        self.addNumber(group, tr("Speed"), 1.0, 60.0, layer.Speed, fn(&changed led.LedLayer, value i32) void {
+            changed.Speed = value
+        })
+        self.addNumber(group, tr("Letter Spacing"), 0.0, 3.0, layer.Tracking, fn(
+                &changed led.LedLayer,
+                value i32
+            ) void { changed.Tracking = value })
+    }
+
+    fn addBarRows(self, group sinty.PreferencesGroup, layer led.LedLayer) void {
+        const window = self.handle()
+        const source = sinty.NewSelectionRow(tr("Value"), barSources(layer.Source), layer.Source)
+        source.OnSelected(fn(chosen String) void capture(window) {
+            window.changeLayer(fn(&changed led.LedLayer) void capture(chosen) { changed.Source = text.Copy(chosen) })
+            window.markDirty()
+            window.refreshLayers()
+            window.render()
+        })
+        group.AddRow(source.Row())
+        const vertical = sinty.NewSwitchRow(tr("Vertical"), "", layer.Vertical)
+        const toggle = vertical.Switch
+        vertical.OnActiveChanged(fn() void capture(window, toggle) {
+            const on = toggle.GetActive()
+            window.changeLayer(fn(&changed led.LedLayer) void capture(on) { changed.Vertical = on })
+            window.markDirty()
+            window.render()
+        })
+        group.AddRow(vertical.Action.Row)
+    }
+
+    fn addPlace(self, layer led.LedLayer) void {
+        const group = sinty.NewPreferencesGroup(tr("Position"))
+        self.addNumber(group, tr("X"), -64.0, 64.0, layer.X, fn(&changed led.LedLayer, value i32) void {
+            changed.X = value
+        })
+        self.addNumber(group, tr("Y"), -64.0, 64.0, layer.Y, fn(&changed led.LedLayer, value i32) void {
+            changed.Y = value
+        })
+        if isBarLayer(layer) {
+            self.addNumber(group, tr("Width"), 0.0, 64.0, layer.Width, fn(&changed led.LedLayer, value i32) void {
+                changed.Width = value
+            })
+            self.addNumber(group, tr("Height"), 0.0, 64.0, layer.Height, fn(&changed led.LedLayer, value i32) void {
+                changed.Height = value
+            })
+        }
+        self.properties.Append(group.Root)
+    }
+
+    fn addLook(self, layer led.LedLayer) void {
+        const group = sinty.NewPreferencesGroup(tr("Appearance"))
+        self.addNumber(group, tr("Brightness"), 1.0, 7.0, layer.Level, fn(&changed led.LedLayer, value i32) void {
+            changed.Level = value
+        })
+        self.addNumber(group, tr("Blink Every (ms)"), 0.0, 5000.0, layer.BlinkMs, fn(
+                &changed led.LedLayer,
+                value i32
+            ) void { changed.BlinkMs = value })
+        const when = sinty.NewEntryRow(tr("Show Only When"), layer.When)
+        when.Entry.SetPlaceholderText("{charging}")
+        self.addWords(group, when, false, true, fn(&changed led.LedLayer, written String) void {
+            changed.When = text.Copy(written)
+        })
+        self.properties.Append(group.Root)
+    }
+}

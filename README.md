@@ -2,9 +2,9 @@
 
 > [!IMPORTANT]
 > Report bugs and request features in the
-> [Singularity Desktop tracker](https://github.com/singularityos-lab/singularity-desktop/issues/new/choose).
+> [Sinty Desktop tracker](https://github.com/singularityos-lab/singularity-desktop/issues/new/choose).
 
-LED Studio for the [Singularity Desktop Environment](https://github.com/singularityos-lab): draw, animate and test scenes for LED matrices, such as the one on the Arduino UNO Q.
+LED Studio for the [Sinty Desktop Environment](https://github.com/singularityos-lab): draw, animate and test scenes for LED matrices, such as the one on the Arduino UNO Q.
 
 Scenes combine text, drawings with frames and bars fed by live values (time, battery, CPU, media, notifications). The studio plays them on an emulated matrix, previews them on a real one when present, and sets them as the matrix content in Displays.
 

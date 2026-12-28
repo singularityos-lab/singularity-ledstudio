@@ -319,7 +319,7 @@ struct StudioWindow {
 
     fn refreshFrames(self) void {
         sit.ReleaseChildren(self.framesList)
-        sinty.ClearBox(self.framesList)
+        sinty.DropChildren(self.framesList)
         const count = self.frameCount()
         self.framesPanel.SetVisible(count > 0)
         if count == 0 return
@@ -501,7 +501,7 @@ struct StudioWindow {
     fn rebuildSidebar(self) void {
         const box = self.sidebar.Content
         sit.ReleaseChildren(box)
-        sinty.ClearBox(box)
+        sinty.DropChildren(box)
         self.change(fn(&state studioState) void {
             state.rowNames = texts.NewList()
             state.rows.Clear()

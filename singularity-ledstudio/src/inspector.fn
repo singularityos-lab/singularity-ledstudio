@@ -239,7 +239,7 @@ methods StudioWindow {
     fn refreshProperties(self) void {
         self.setSyncing(true)
         sit.ReleaseChildren(self.properties)
-        sinty.ClearBox(self.properties)
+        sinty.DropChildren(self.properties)
         const window = self.handle()
         const sceneGroup = sinty.NewPreferencesGroup(tr("Scene"))
         const sceneName = sinty.NewEntryRow(tr("Name"), self.sceneName())

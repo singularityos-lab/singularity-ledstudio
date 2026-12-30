@@ -40,7 +40,7 @@ msgid "Arduino UNO Q, 13 × 8"
 msgstr "Arduino UNO Q, 13 × 8"
 
 msgid "Bar"
-msgstr "Bar"
+msgstr "Barra"
 
 msgid "Battery"
 msgstr "Batería"

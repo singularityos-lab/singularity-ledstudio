@@ -1,0 +1,358 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-ledstudio\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%d ms"
+msgstr "%d ms"
+
+#, c-format
+msgid "%d px"
+msgstr "%d px"
+
+msgid "Add a Bar Layer"
+msgstr "Aggiungi un livello barra"
+
+msgid "Add a Drawing Layer"
+msgstr "Aggiungi un livello di disegno"
+
+msgid "Add a Text Layer"
+msgstr "Aggiungi un livello di testo"
+
+msgid "Add text, a drawing or a bar from Insert"
+msgstr "Aggiungi testo, un disegno o una barra da Inserisci"
+
+msgid "Always"
+msgstr "Sempre"
+
+msgid "Amber"
+msgstr "Ambra"
+
+msgid "Appearance"
+msgstr "Aspetto"
+
+msgid "Arduino UNO Q, 13 × 8"
+msgstr "Arduino UNO Q, 13 × 8"
+
+msgid "Bar"
+msgstr "Bar"
+
+msgid "Battery"
+msgstr "Batteria"
+
+msgid "Blink Every (ms)"
+msgstr "Lampeggia ogni (ms)"
+
+msgid "Blue"
+msgstr "Blu"
+
+msgid "Brightness"
+msgstr "Luminosità"
+
+#, c-format
+msgid "Cannot open %s: %s"
+msgstr "Impossibile aprire %s: %s"
+
+msgid "Clear Frame"
+msgstr "Svuota fotogramma"
+
+msgid "Clock"
+msgstr "Orologio"
+
+msgid "Close Window"
+msgstr "Chiudi finestra"
+
+msgid "Delete"
+msgstr "Elimina"
+
+msgid "Discard Unsaved Changes"
+msgstr "Ignora modifiche non salvate"
+
+msgid "Draw"
+msgstr "Disegna"
+
+msgid "Drawing"
+msgstr "Disegno"
+
+msgid "Duplicate"
+msgstr "Duplica"
+
+msgid "Duplicate Frame"
+msgstr "Duplica fotogramma"
+
+msgid "Edit"
+msgstr "Modifica"
+
+msgid "Eraser"
+msgstr "Gomma"
+
+msgid "Export"
+msgstr "Esporta"
+
+msgid "Export Scene"
+msgstr "Esporta scena"
+
+#, c-format
+msgid "Exported to %s"
+msgstr "Esportato in %s"
+
+msgid "Export…"
+msgstr "Esporta…"
+
+msgid "File"
+msgstr "File"
+
+msgid "Fit"
+msgstr "Adatta"
+
+msgid "Fit (Ctrl+0)"
+msgstr "Adatta (Ctrl+0)"
+
+#, c-format
+msgid "Frame %d"
+msgstr "Fotogramma %d"
+
+#, c-format
+msgid "Frame %d of %u"
+msgstr "Fotogramma %d di %u"
+
+msgid "Frame Duration"
+msgstr "Durata del fotogramma"
+
+msgid "Green"
+msgstr "Verde"
+
+msgid "Grid"
+msgstr "Griglia"
+
+msgid "Height"
+msgstr "Altezza"
+
+msgid "Hello"
+msgstr "Ciao"
+
+msgid "Hide"
+msgstr "Nascondi"
+
+msgid "Home"
+msgstr "Home"
+
+msgid "Import"
+msgstr "Importa"
+
+msgid "Import Scene"
+msgstr "Importa scena"
+
+msgid "Import Scene…"
+msgstr "Importa scena…"
+
+msgid "Insert"
+msgstr "Inserisci"
+
+msgid "Inspector (F4)"
+msgstr "Ispettore (F4)"
+
+msgid "Keep time and date current"
+msgstr "Mantieni aggiornate ora e data"
+
+msgid "LED Color"
+msgstr "Colore dei LED"
+
+msgid "LED Scenes"
+msgstr "Scene LED"
+
+msgid "LED Studio"
+msgstr "LED Studio"
+
+msgid "Layers"
+msgstr "Livelli"
+
+msgid "Letter Spacing"
+msgstr "Spaziatura delle lettere"
+
+#, c-format
+msgid "Level %d"
+msgstr "Livello %d"
+
+msgid "Live Clock"
+msgstr "Orologio in tempo reale"
+
+msgid "Matrix Size"
+msgstr "Dimensioni della matrice"
+
+msgid "Move Down"
+msgstr "Sposta in basso"
+
+msgid "Move Up"
+msgstr "Sposta in alto"
+
+msgid "My Scenes"
+msgstr "Le mie scene"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Never"
+msgstr "Mai"
+
+msgid "New Layer"
+msgstr "Nuovo livello"
+
+msgid "New Scene"
+msgstr "Nuova scena"
+
+msgid "Next Frame"
+msgstr "Fotogramma successivo"
+
+msgid "No Layer"
+msgstr "Nessun livello"
+
+msgid "Notifications"
+msgstr "Notifiche"
+
+msgid "Now Playing"
+msgstr "In riproduzione"
+
+msgid "Pixel Brightness"
+msgstr "Luminosità dei pixel"
+
+msgid "Play or Pause"
+msgstr "Riproduci o metti in pausa"
+
+msgid "Play or Pause (Space)"
+msgstr "Riproduci o metti in pausa (Spazio)"
+
+msgid "Position"
+msgstr "Posizione"
+
+msgid "Preview on Matrix"
+msgstr "Anteprima sulla matrice"
+
+msgid "Previewing on the matrix"
+msgstr "Anteprima sulla matrice in corso"
+
+msgid "Previous Frame"
+msgstr "Fotogramma precedente"
+
+msgid "Properties"
+msgstr "Proprietà"
+
+msgid "Quit"
+msgstr "Esci"
+
+msgid "Red"
+msgstr "Rosso"
+
+msgid "Remove Frame"
+msgstr "Rimuovi fotogramma"
+
+msgid "Revert"
+msgstr "Ripristina"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Save (Ctrl+S)"
+msgstr "Salva (Ctrl+S)"
+
+msgid "Saved. This system has no LED matrix settings."
+msgstr "Salvata. Questo sistema non ha impostazioni per la matrice LED."
+
+msgid "Scene"
+msgstr "Scena"
+
+msgid "Scroll"
+msgstr "Scorri"
+
+msgid "Show"
+msgstr "Mostra"
+
+msgid "Show Only When"
+msgstr "Mostra solo quando"
+
+msgid "Speed"
+msgstr "Velocità"
+
+msgid "Stop the preview on the matrix before moving LED Studio"
+msgstr "Ferma l'anteprima sulla matrice prima di spostare LED Studio"
+
+msgid "System Load"
+msgstr "Carico del sistema"
+
+msgid "Templates"
+msgstr "Modelli"
+
+msgid "Test Data"
+msgstr "Dati di prova"
+
+msgid "Text"
+msgstr "Testo"
+
+msgid "The matrix is back to its own scene"
+msgstr "La matrice è tornata alla sua scena"
+
+msgid "The matrix is not answering"
+msgstr "La matrice non risponde"
+
+#, c-format
+msgid "The matrix now shows “%s”"
+msgstr "La matrice ora mostra “%s”"
+
+msgid "Toggle Inspector"
+msgstr "Mostra o nascondi ispettore"
+
+msgid "Toggle Sidebar"
+msgstr "Mostra o nascondi la barra laterale"
+
+msgid "Untitled Scene"
+msgstr "Scena senza titolo"
+
+msgid "Use on Matrix"
+msgstr "Usa sulla matrice"
+
+msgid "Value"
+msgstr "Valore"
+
+msgid "Values"
+msgstr "Valori"
+
+msgid "Vertical"
+msgstr "Verticale"
+
+msgid "View"
+msgstr "Visualizza"
+
+msgid "What the shell would provide to the scene"
+msgstr "Ciò che il desktop fornirebbe alla scena"
+
+msgid "When Too Long"
+msgstr "Se troppo lungo"
+
+msgid "White"
+msgstr "Bianco"
+
+msgid "Width"
+msgstr "Larghezza"
+
+msgid "X"
+msgstr "X"
+
+msgid "Y"
+msgstr "Y"
+
+msgid "Zoom In"
+msgstr "Ingrandisci"
+
+msgid "Zoom In (Ctrl++)"
+msgstr "Ingrandisci (Ctrl++)"
+
+msgid "Zoom Out"
+msgstr "Riduci"
+
+msgid "Zoom Out (Ctrl+-)"
+msgstr "Riduci (Ctrl+-)"

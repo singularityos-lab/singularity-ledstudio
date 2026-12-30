@@ -1,6 +1,8 @@
 [Desktop Entry]
 Name=LED Studio
 Comment=Draw, animate and test scenes for LED matrices
+Comment[es]=Dibuja, anima y prueba escenas para matrices LED
+Comment[it]=Disegna, anima e prova scene per matrici LED
 Exec=singularity-ledstudio %f
 Icon=dev.sinty.ledstudio
 Terminal=false
@@ -9,4 +11,6 @@ Categories=Graphics;Development;
 MimeType=application/json;
 X-Sinty-FormFactors=desktop;tablet
 Keywords=led;matrix;pixel;animation;arduino;
+Keywords[es]=led;matriz;píxel;animación;arduino;
+Keywords[it]=led;matrice;pixel;animazione;arduino;
 StartupWMClass=dev.sinty.ledstudio
